@@ -46,7 +46,7 @@ flowchart TD
     JBO --> IR
     IR --> B1["宣言ルール統合VM (表層, prh, 品詞, 構文)"]
     IR --> B2["記述的分析 (言語分布の鏡, 統計違和感)"]
-    IR --> B3["外部拡張 (WASIコンポーネント / JSONLパイプ)"]
+    IR --> B3["外部拡張 (Wasm ABI / WASI / JSONLパイプ)"]
     B1 --> SC["文脈スコープ適用, 著者切替, サイドカー抑制"]
     B2 --> SC
     B3 --> SC
@@ -62,7 +62,7 @@ flowchart TD
 | `panini-ja` / `panini-zh` / `panini-ko` / `panini-en` | `no_std` + `alloc`（学習のみ `panini-trainer`） | 日本語と中国語 (NPYLM と点予測)、韓国語 (`mecab-ko-dic` とハングル音節解析)、英語 (FST 辞書と Brill POS) の決定的前段推論器 |
 | `panini-jbo` | `no_std` + `alloc` (または `peg-hs ffi` / `peg-hs.wasm`) | `zantufa` 風プロファイルを含む PEG 文法解析、`zoi` デリミタ処理、省略終止語復元、`SI`/`SA`/`SU` 前処理消去、項構造意味論検査 |
 | `panini-trainer` | `std` | コーパスからの NPYLM 学習、モデルと辞書のビルド、学習モデルのハッシュキャッシュ、著者別プロファイルと語彙ロック管理 |
-| `panini-lint` / `panini-lsp` | `std` | ファイル探索、`peg-hs ffi` 連携、内容ハッシュキャッシュ、並列実行、設定とユーザー辞書読込、著者切替、LSP と WASI と JSONL 連携 |
+| `panini-lint` / `panini-lsp` | `std` | ファイル探索、`peg-hs ffi` 連携、内容ハッシュキャッシュ、並列実行、設定とユーザー辞書読込、著者切替、LSP と Wasm プラグインホストと JSONL 連携 |
 
 ## 3. 中間表現（仮）
 
@@ -157,16 +157,18 @@ flowchart TD
 
 前段が生成した共通中間表現 (IR) を再解析なしに整形し、ロジバンと自然言語の文章構造を可視化する機能を備える ([zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L26-L69))。
 
-- **ロジバン構文表示 (`zantufa` の `gau melbi` 継承)**: 冗長な単一語括弧を省いた 4 層括弧 (`(...)`、`[...]`、`{...}`、`&lt;...&gt;` と深さ上付き数字) を基本とし、`--show-selmaho`、`--show-bripau` (`PN`/`BH`/`BT`)、省略終止語の表示切替 (`--hide-elided` / `--show-elided`)、および `bridi` 項スロット表 (`--viz bridi`) を出力できる。
+- **ロジバン構文表示 (`zantufa` の `gau melbi` 継承)**: 冗長な単一語括弧を省いた 4 層括弧 (`(...)`、`[...]`、`{...}`、`<...>` と深さ上付き数字) を基本とし、`--show-selmaho`、`--show-bripau` (`PN`/`BH`/`BT`)、省略終止語の表示切替 (`--hide-elided` / `--show-elided`)、および `bridi` 項スロット表 (`--viz bridi`) を出力できる。
 - **文書スパンと係り受けの可視化**: Markdown、`.gm`、日本語などの文書に対し、見出し、会話 (`「…」` と話者)、引用、注、プレースホルダのアンカー写像 (`--viz spans`)、ならびに文節、係り受け距離、主述関係 (`--viz deps` / `--viz tree`) をテキスト木、Mermaid 図 (`--format mermaid`)、または JSON で出力できる。
 - **LSP 視覚支援**: `panini-lsp` では `documentSymbol`、`inlayHint` (省略 `[CU]`/`[VAU]`、`x1`/`x2` 項番号、話者ラベル)、および `semanticTokens` を通じてエディタ上のリアルタイム構造表示を提供する。
 
-### 外部拡張インターフェース
+### 外部拡張とプラグインの口
 
-コアの宣言的表現で賄えない外部ルールや実験的検査のために、CLI およびホスト環境向けの 2 つの拡張口を用意する。
+コアの宣言的表現で賄えない外部ルール、文法、辞書データ、および可視化拡張を受け入れるため、パイプライン上の 5 つの拡張ポイントと Wasm プラグイン ABI を設ける ([plugin-interface-design.md](plugin-interface-design.md))。
 
-- **WASI コンポーネント拡張**: `wasm32-wasip1` または `wasm32-wasip2` としてコンパイルされたプラグインに対し、ホストが前段解析済みの中間表現を渡し、診断結果のみを受け取る（時刻、乱数、ネットワーク、不要な FS アクセスを遮断し決定性を維持する）。
-- **JSONL UNIX フィルタ連鎖**: CLI 実行時に限り、中間表現の JSONL を標準入力から読み、診断 JSONL を標準出力へ返す外部実行ファイルをパイプで接続できる。
+- **Wasm と WASI プラグイン ABI**: ブラウザおよび `Aleph` 組込向けの純 Wasm 線形メモリ ABI (`wasm32-unknown-unknown`: `panini_abi_version`、`panini_alloc`、`panini_check`、`panini_describe`、`panini_check_data`) と CLI / `panini-lsp` 向けの WASI (`wasm32-wasip1` / `wasm32-wasip2`) 双方をサポートし、時刻、乱数、ネットワーク、無許可 FS アクセスを遮断してリソース予算上限内で実行する ([plugin-interface-design.md](plugin-interface-design.md#L18-L58))。
+- **診断コード名前空間と範囲検証**: プラグインが返すコード (`[a-z][a-z0-9-]*`) にはホスト側で宣言名を前置して `<plugin-name>/<code-suffix>` へ組み立て (`Golem` 準拠)、組み込み `PXXYYY` の詐称、文書範囲外の `span`、および透過アンカーを跨ぐ置換候補を不正出力として拒否する。
+- **添付データとロック検証**: プラグイン専用の辞書や用語表はホスト管理の不変バイト列として渡し、プラグイン `.wasm` と添付データの SHA-256 を `panini.lock` 等で固定して `Aleph` の権限承認モデルと整合させる。
+- **JSONL UNIX フィルタ連鎖**: CLI 実行時に限り、中間表現の JSONL を標準入力から読み、診断 JSONL や補助出力を標準出力へ返す外部実行ファイルをパイプで接続できる。
 
 ### 文脈スコープ制御と抑制
 
@@ -214,7 +216,25 @@ CLI および LSP は 2 種類のキャッシュを保持し、他人の文章�
 | 決定性、学習キャッシュ、著者プロファイル分離 | タイブレーク全順序、学習モデルキャッシュ仕様、`self` / `neutral` / `<author-id>` 切替と引用除外仕様 | [multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L43-L61) |
 | ロジバン前段と `zantufa` 風文法および意味論 | `zantufa` 風整理を取り入れた同梱プロファイル、外部 `--grammar` 境界、`zoi` 注釈、`SI`/`SA`/`SU` 消去、`lujvo` 分解と項構造検査の範囲 | [zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L6-L25) |
 | 文章構造の可視化 (`viz` と LSP 視覚支援) | `gau melbi` 括弧整形と各フラグ、`spans` / `deps` / `bridi` / `mermaid` 出力仕様、`DocumentSymbol` と `InlayHint` の契約 | [zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L26-L69) |
+| プラグインの口と Wasm ABI 契約 | 5 つの拡張ポイント、`panini_abi_version` リリース同期規則、`<plugin>/<code-suffix>` 検証、データ添付と `wasmtime` 資源上限 | [plugin-interface-design.md](plugin-interface-design.md) |
 | Golem `.gm` 解析と `.emet` 連携仕様 | `.gm` 純 Rust パーサの範囲、ルビや注と数糖衣構文の中間表現、`.emet` 展開連携と `manifest.toml` / `style.toml` 解決規則 | [golem-gm-format.md](golem-gm-format.md) |
 | 非リテラルプレースホルダと `--fix` 仕様 | 7 分類品詞アンカー規則の細部、単発置換候補と競合解消 `--fix` の優先順位、透過アンカー保護 | [dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L38-L76) |
 | 文脈スコープとルール DSL | 構造スパン抽出規則、領域別プロファイル上書き規則、宣言的ルールフォーマット、`prh` 互換範囲 | [japanese-rule-ecosystem-and-descriptive-design.md](japanese-rule-ecosystem-and-descriptive-design.md#L105-L109) |
 | 初期既定動作と LSP や診断仕様 | ゼロコンフィグ時の既定ルール集合、`PXXYYY` コード区分と重大度変換、`panini-lsp` の増分再解析キャッシュと `Aleph` 統合契約 | [diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md) |
+
+## 8. PoC による実証と設計上の知見
+
+ADR 策定前の実現可能性検証として、外部クレート依存を持たない独立プロトタイプをローカルの未コミット PoC ワークスペース (`poc/`) に実装して動作を確かめた。
+`no_std` と `alloc` の 6 クレート (`poc-core`、`poc-markup`、`poc-ja`、`poc-multilingual`、`poc-jbo`、`poc-viz`)、WASI プラグイン (`poc-wasi`)、および CLI と LSP (`poc-cli`) が連携し、設計上の要所が実コードで成立することを確認した。
+
+実機で確かめた到達点とターゲット別の構築状況は次のとおりである。
+
+- **多言語およびロジバンの一括処理**: 7 分類プレースホルダの透過写像 (`[index]` 等) と `--fix` 境界保護、日本語 Viterbi と係り受け距離と鏡レポート、英語の冠詞素性、中国語の簡繁混在、韓国語のパッチム判定、および `zantufa` 風ロジバンの `SE` と `FA` 解決と `gau melbi` 可視化まで一気通貫で動作した。
+- **クロスコンパイルと外部拡張**: 全 6 つのコアが `wasm32-unknown-unknown`、`x86_64-unknown-linux-gnu`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-gnu` で構築でき、`poc-wasi` を `wasm32-wasip1` としてコンパイルして `wasmtime` 上から `panini-lint` ホストの JSONL パイプおよび名前空間 `<plugin>/<code-suffix>` で呼び出せた。
+- **学習キャッシュと LSP**: SHA-256 キーによる `.panini/cache/models/` へのモデル保存と再学習スキップ、引用ブロックからの学習除外、および LSP (`publishDiagnostics`、`codeAction`、`documentSymbol`、`inlayHint`) の往復応答を確認した。
+
+一方で、PoC と `peg-hs` の実機実験を通じて、今後の個別 ADR に織り込むべき具体的な設計課題も明らかになった。
+
+- **未知 1 文字分割の抑制と辞書の網羅性**: 最小辞書を用いた日本語 Viterbi では、辞書語 (`見れる`) の誤分割を防ぐため未知 1 文字コストを負値に設定する必要があり、さらに未登録表現 (`あとで`、`ことについて`) が助詞の連続 (`P02001`) として誤検知されうるため、v1 における標準システム辞書の必須同梱が裏付けられた。
+- **会話閉じ括弧を跨ぐ日本語の文境界**: 会話末の `。」` を句点直後だけで分割すると閉じ括弧 `」` 単独の文断片が生じるため、文境界抽出規則では後続の閉じ括弧や注呼び出しまでを一文の終端に含める規則を採る必要がある。
+- **`peg-hs` との棲み分け**: 手元の `peg-hs` (`0.1.0.0`) で `%module` 宣言付き `.hpeg` 文法の CST 抽出は動作した一方、CLI 経路は初回 GHC コンパイルを伴い、また `peg-hs` のインタプリタ系は `%env` や任意述語を制限するため、既定文法と改造文法には純 Rust バイトコード PEG VM と `peg-hs` (`libpeghs` / `peg-hs.wasm`) の併用境界を維持する。
