@@ -5,7 +5,7 @@
 
 ## 1. プロダクト原則と対象範囲
 
-`panini-lint` は、日本語の文章とロジバンおよびその改造版などの人工言語を対象とする、高速かつ記述的な校正ツールである。
+`panini-lint` は、日本語、英語、中国語、韓国語などの自然言語と、ロジバンおよびその改造版などの人工言語を対象とする、高速かつ記述的な校正ツールである。
 設計全体は、プロダクト哲学に基づく 4 つの原則と、システム設計上の 5 つの要件に従う。
 
 ### 哲学と運用の原則
@@ -21,12 +21,12 @@
 - **Rust と `no_std` + `alloc` 方針**: 実装言語は Rust とし、コアおよび解析クレートは `no_std` と `alloc` のみで動作させ、CLI クレートのみ `std` を用いる ([docs/specifications.md](../specifications.md#L17-L21))。
 - **第一級ターゲット**: `x86_64-unknown-linux-gnu`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-gnu`、`aarch64-apple-darwin`、`wasm32-unknown-unknown`、`wasm32-wasip1`、`wasm32-wasip2` を第一級ターゲットとする ([docs/specifications.md](../specifications.md#L23-L33))。
 - **解析と検査の分離**: 前段が文書ごとに 1 回だけ解析して共通の中間表現を生成し、後段の全検査器がそれを共有することで、textlint でボトルネックとなった重複解析を排除する ([textlint-architecture-and-bottlenecks.md](textlint-architecture-and-bottlenecks.md#L217-L228))。
-- **完全再実装の方針**: 管理下と決定性を守るため、トークナイザーと言語モデル、PEG パーサを含む中核アルゴリズムは論文と既存実装を基に最小限の機能へ絞って再実装する ([tokenizer-reimplementation-strategy.md](tokenizer-reimplementation-strategy.md#L37-L52))。
+- **パーサの `peg-hs` 活用と中核アルゴリズムの再実装**: 構文パーサ (Golem `.gm`、`CommonMark`、およびロジバン系文法) は `tett23/peg-hs` (`peg-hs ffi` と `peg-hs.wasm`) を優先的に活用する ([multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L7-L16))。一方で統計トークナイザーや統一照合エンジンなどの言語処理中核は、管理下と決定性を守るため論文と既存実装を基に最小限の機能へ絞って Rust (`no_std + alloc`) で再実装する ([tokenizer-reimplementation-strategy.md](tokenizer-reimplementation-strategy.md#L37-L52))。
 
 ### 対象フォーマットと対象言語
 
-入力フォーマットはプレーンテキスト、Markdown (CommonMark と GFM 相当および Frontmatter)、および Golem の原稿形式 `.gm` ([golem-gm-format.md](golem-gm-format.md) 参照) とする。
-自然言語は日本語を主対象とし、人工言語は標準ロジバンおよび利用者が PEG 文法ファイルで定義する改造版ロジバンを対象とする。
+入力フォーマットはプレーンテキスト、Markdown (CommonMark、GFM、Frontmatter、Wikilink)、および Golem の原稿形式 `.gm` ([golem-gm-format.md](golem-gm-format.md) 参照) とする。
+自然言語は日本語 (`ja`) に加え、英語 (`en`)、中国語 (`zh`)、韓国語 (`ko`) を対象とし、人工言語は標準ロジバンおよび利用者が PEG (`.hpeg` または `.peg`) 文法ファイルで定義する改造版ロジバンを対象とする。
 
 ## 2. システム全体構成とクレート境界
 
@@ -34,31 +34,35 @@
 
 ```mermaid
 flowchart TD
-    IN["入力テキスト (PlainText, Markdown, Golem .gm)"] --> S1["文書構造と文脈スパン抽出"]
+    IN["入力テキスト (PlainText, Markdown, Golem .gm)"] --> S1["文書構造と文脈スパン抽出 (peg-hs / 純Rust)"]
     S1 --> S2{"言語判定 / 指定"}
-    S2 -- "日本語 (ja)" --> JA["panini-ja: 分割, 品詞, 言語モデル (1回解析)"]
-    S2 -- "ロジバン (jbo)" --> JBO["panini-jbo: 字句消去, 動的PEG解析"]
-    JA --> IR["共通中間表現 (オフセット + トークン + スパン + 構文木)"]
+    S2 -- "日本語 / 中国語 (ja, zh)" --> CJK["panini-ja / panini-zh: 点予測, NPYLM, 辞書 (1回解析)"]
+    S2 -- "韓国語 (ko)" --> KO["panini-ko: 音節分解, 辞書, 助詞接続"]
+    S2 -- "英語 (en)" --> EN["panini-en: FST辞書, Brill POS, 文法前段"]
+    S2 -- "ロジバン (jbo)" --> JBO["panini-jbo: peg-hs / zantufa風整理, 構文と項検査"]
+    CJK --> IR["共通中間表現 (オフセット + トークン + スパン + 構文木)"]
+    KO --> IR
+    EN --> IR
     JBO --> IR
     IR --> B1["宣言ルール統合VM (表層, prh, 品詞, 構文)"]
     IR --> B2["記述的分析 (言語分布の鏡, 統計違和感)"]
     IR --> B3["外部拡張 (WASIコンポーネント / JSONLパイプ)"]
-    B1 --> SC["文脈スコープ適用とサイドカー抑制"]
+    B1 --> SC["文脈スコープ適用, 著者切替, サイドカー抑制"]
     B2 --> SC
     B3 --> SC
-    SC --> OUT["診断結果 / 分布レポート (遅延loc計算)"]
+    SC --> OUT["診断結果 / 分布レポート / 構造可視化 (viz, LSP)"]
 ```
 
 各クレートの責務と `std` 要件は次のとおり分ける案とする。
 
 | クレート（仮） | 実行環境要件 | 主な責務 |
 | --- | --- | --- |
-| `panini-core` | `no_std` + `alloc` | 中間表現の型定義、バイト位置から行と列への遅延変換、配列ベース汎用データ構造、統一照合 VM とスコープ制御 |
-| `panini-markup` | `no_std` + `alloc` | プレーンテキスト、Markdown、および Golem `.gm` の構造解析、構造スパン抽出、バイト位置写像 |
-| `panini-ja` | `no_std` + `alloc`（学習のみ別クレートまたは `std` feature） | NPYLM と点予測法の推論器、階層 Pitman-Yor 言語モデルによる確率評価、凍結モデルの読込 |
-| `panini-jbo` | `no_std` + `alloc` | 動的 PEG インタプリタ、`zoi` デリミタ処理、省略終止語復元、`SI`/`SA`/`SU` 前処理消去 |
-| `panini-trainer`（仮） | `std` | コーパスからの NPYLM 学習、点予測モデル重み生成、語彙ロック候補の抽出、モデルと辞書のビルド |
-| `panini-lint` (CLI) | `std` | ファイル探索、内容ハッシュキャッシュ、並列ファイル実行、設定読込、WASI または JSONL 外部プロセス連携、出力整形 |
+| `panini-core` | `no_std` + `alloc` | 中間表現の型定義、バイト位置から行と列への遅延変換、配列ベース汎用データ構造、構造可視化整形器、統一照合 VM とスコープ制御 |
+| `panini-markup` | `no_std` + `alloc` (ネイティブ CLI/LSP は `peg-hs ffi` アダプタ併用) | プレーンテキスト、Markdown、および Golem `.gm` の構造解析 (`peg-hs` 活用を含む)、構造スパン抽出、バイト位置写像 |
+| `panini-ja` / `panini-zh` / `panini-ko` / `panini-en` | `no_std` + `alloc`（学習のみ `panini-trainer`） | 日本語と中国語 (NPYLM と点予測)、韓国語 (`mecab-ko-dic` とハングル音節解析)、英語 (FST 辞書と Brill POS) の決定的前段推論器 |
+| `panini-jbo` | `no_std` + `alloc` (または `peg-hs ffi` / `peg-hs.wasm`) | `zantufa` 風プロファイルを含む PEG 文法解析、`zoi` デリミタ処理、省略終止語復元、`SI`/`SA`/`SU` 前処理消去、項構造意味論検査 |
+| `panini-trainer` | `std` | コーパスからの NPYLM 学習、モデルと辞書のビルド、学習モデルのハッシュキャッシュ、著者別プロファイルと語彙ロック管理 |
+| `panini-lint` / `panini-lsp` | `std` | ファイル探索、`peg-hs ffi` 連携、内容ハッシュキャッシュ、並列実行、設定とユーザー辞書読込、著者切替、LSP と WASI と JSONL 連携 |
 
 ## 3. 中間表現（仮）
 
@@ -87,13 +91,14 @@ flowchart TD
 
 ## 4. 前段仕様（仮）
 
-前段は、マークアップと会話構造の解析、日本語解析、ロジバン解析の 3 つの要素から成る。
+前段は、マークアップと会話構造の解析、自然言語別の解析、ロジバン解析の 3 つの要素から成る。
 
 ### 文書構造と文脈スパンの抽出
 
 マークアップパーサは Markdown (`CommonMark`、GFM、Frontmatter) および Golem `.gm` ([golem-gm-format.md](golem-gm-format.md)) のブロックとインライン構造を解析し、コードブロック、インラインコード、Frontmatter、式文脈 (`[= ...]`)、およびコメント (`%%...%%`) といった非自然言語領域を分離する。
 `.gm` 入力では `paragraph-separator` (`line` または `blank-line`) に応じた段落境界と `SoftBreak` の連結を処理し、`[ruby 読み: 親文字]` や `[style ...: ...]` の散文スロットからは本文だけを連結して展開後の文字位置と元ファイルの UTF-8 バイト範囲の対応を保持する。
-また、`[ruby]` の読みは補助メタデータとして分離し、`[note]` や `@note` などの注本文は独立した検査単位として切り出し、`##N##`、`[cite]`、`[ref-*]` などは文脈を壊さない非リテラルまたはプレースホルダとして扱う。
+また、`[ruby]` の読みは補助メタデータとして分離し、`[note]` や `@note` などの注本文は独立した検査単位として切り出す。
+さらに、Markdown のインラインコードや数式と `.gm` の `[= 式]`、`##N##`、`[cite]`、`[ref-*]`、裸 URL、`[hide]` などの非リテラル要素、および `[index]` 等のゼロ幅透過要素に対しては、[dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L47-L76) で定義した 7 分類の品詞アンカー、ハード境界制約、単調 ID、および透過位置写像を適用する。
 あわせて、日本語の会話括弧 (`「…」`、`『…』`) や引用領域 (`>` や `.gm` の `@style quote` 等)、および Frontmatter、`@lang`、`[lang]`、見出し注釈で指定された言語、話者、レジスター属性を構造スパンとして抽出する。
 これにより、後段の各検査器が元のマークアップ記法を再走査したり事後フィルタで文字列を照合したりする必要をなくす。
 
@@ -103,7 +108,7 @@ flowchart TD
 役割分担は次の 2 層を基本案とする（最終選択は ADR で確定する）。
 
 1. **語彙適応と単語分割と言語モデル (NPYLM)**: 対象作品のコーパスから語彙と分割、および単語と文字の階層 Pitman-Yor 言語モデルを学習し、造語と固有名詞の分割および統計的確率の算出を担う。
-2. **品詞付与と辞書統合（点予測法と併用辞書）**: 既存日本語ルールが要求する品詞細分類、活用型、活用形、原形、および読みを、辞書による確定制約と点予測分類器によって付与する ([pre-design-technology-survey.md](pre-design-technology-survey.md#L102-L115))。
+2. **品詞付与と辞書統合（点予測法と併用辞書）**: 既存日本語ルールが要求する品詞細分類、活用型、活用形、原形、および読みを、辞書による確定制約と点予測分類器によって付与する ([pre-design-technology-survey.md](pre-design-technology-survey.md#L102-L115))。標準辞書候補は `SudachiDict-small` (Apache-2.0) または `UniDic` (Modified BSD 選択) とし、これに加えて利用者が指定するシステム辞書とユーザー辞書および語彙ロックを階層解決する ([dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L15-L36))。
 
 決定性を担保するため、推論時は次の制約を必須とする ([determinism-in-statistical-tokenizer.md](determinism-in-statistical-tokenizer.md#L16-L54))。
 
@@ -111,13 +116,23 @@ flowchart TD
 - 推論コアのスコア演算とタイブレークを `i32` または固定小数点 `i64` の整数演算に限定し、同点時の比較順序（開始位置、辞書語優先、語長、エントリー順）を全順序として固定する。
 - 学習は `std` 側の `panini-trainer` に閉じ、固定シード PRNG、パス名昇順の読込、シングルスレッドまたは決定的集約でモデルを生成したうえで、バイナリモデルを凍結してハッシュ管理する。
 
+### 英語、中国語、および韓国語前段
+
+日本語以外の主要自然言語についても、共通中間表現と決定性原則に従う前段を備える ([multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L18-L41))。
+
+- **英語 (`panini-en`)**: `Automattic/harper` と `Vale` を参考に、縮約形対応トークナイザ、FST 編集距離辞書、決定的な Brill 規則ベース品詞タガーを備え、プレースホルダには冠詞や数一致向けの単数、複数、母音始まり素性を付与する。
+- **中国語 (`panini-zh`)**: 日本語と点予測および NPYLM 分割基盤を共有し、簡体字と繁体字の混在、地域差約物、量詞接続を扱う (既定辞書は MIT 等の許容的ライセンス資源を優先し、`CC BY-SA` の `CC-CEDICT` 等は任意ユーザー指定とする)。
+- **韓国語 (`panini-ko`)**: Unicode ハングル音節の決定的分解と `Apache-2.0` の `mecab-ko-dic` 等を組み合わせ、分かち書きとパッチム有無に依存する助詞異形態を検査し、プレースホルダには末尾音韻または未知時の両許容属性を付与する。
+
 ### ロジバンおよび改造ロジバン前段
 
-ロジバン前段は `lojban/camxes-rs` (`MIT`) の方式を基に再実装し、実行時に任意の PEG 文法文字列を読み込める動的 PEG インタプリタとする ([pre-design-technology-survey.md](pre-design-technology-survey.md#L84-L96))。
+ロジバン前段は `tett23/peg-hs` (ネイティブ組み込みは `peg-hs ffi`、Wasm や動的文法は `peg-hs.wasm`) および `lojban/camxes-rs` 方式の動的 PEG インタプリタを用いて `.hpeg` または `.peg` 文法を解釈する ([pre-design-technology-survey.md](pre-design-technology-survey.md#L84-L96)、[multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L7-L16))。
+文法プロファイルは `zantufa` ([guskant/gerna_cipra](https://github.com/guskant/gerna_cipra)) の整理方針を参考にした設計とする ([zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L6-L25))。
 
+- **`zantufa` 風文法プロファイルとライセンス分離**: `CMEVLA` の `BRIVLA` 統合、`LA` の `LE` 統合、`selma'o` の簡素化、および対称的接続規則を取り入れたクリーンルーム `.hpeg` / `.peg` プロファイルを同梱し、原版 `zantufa-*.peg` (`GPL-2.0`) 等の外部文法は `--grammar <path>` で任意読込できるようにする。
 - **文脈依存構文への対応**: `zoi` 等のデリミタ一致を扱う `PUSH`、`PEEK-DIFF`、`POP-EQ` 相当のスタック注釈をインタプリタに組み込む。
 - **省略終止語の保持**: `ilmentufa` の `PARSE_TREE.md` と同様に、省略された終止語 (`cu`、`vau`、`boi` 等) が一致した空ノードを破棄せず `elided` として構文木へ残し、後段で省略スタイルを検査できるようにする。
-- **`SI`、`SA`、`SU` の扱い**: 派生 PEG 文法では `*_sa` 規則が未参照または不整合になりやすいため、PEG 内の規則で消費する方式に加え、字句列上の前処理として消去するモード (`apply_erasure` 相当) を選択または併用できるようにする。
+- **`SI`、`SA`、`SU` の整理**: 派生文法で壊れやすい大量の `*_sa` 規則へ依存する方式だけでなく、`zantufa` の整理にならい、`SI`、`SA`、`SU` の消去を字句列上の決定的な前処理 (`apply_erasure` 相当) として切り替えられるようにする。
 
 ## 5. 後段仕様（仮）
 
@@ -128,6 +143,7 @@ flowchart TD
 標準ルールおよび `prh` 相当の辞書置換は、すべて宣言的定義から単一の照合計画またはバイトコード VM へコンパイルして 1 回の走査で評価する ([japanese-rule-ecosystem-and-descriptive-design.md](japanese-rule-ecosystem-and-descriptive-design.md#L14-L32))。
 宣言的ルールは、文字列と正規表現 (`prh` の `expected`、`pattern`/`patterns`、`$1`、および `specs` 互換部分)、トークン列パターン（表層、品詞、活用、原形、確信度）、ロジバン構文木セレクタを条件として記述できる。
 これにより `no_std` と `alloc` の環境および `wasm32-unknown-unknown` 上で依存を増やさずに高速かつ決定的に動作する。
+また、各ルールは単発置換候補 (`Suggestion`) を出力でき、`--fix` 実行時は範囲競合および透過アンカー境界の衝突を決定的な優先順位規則で解消して適用する ([dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L38-L45))。
 
 ### 記述的分析と統計的違和感検出
 
@@ -136,6 +152,14 @@ flowchart TD
 - **言語分布の鏡**: ら抜き表記、補助動詞の表記、漢字と仮名の割合、ロジバンの終止語省略率などを善悪判定せず集計表として出力する。
 - **自己矛盾と違和感の検出**: 凍結した NPYLM 言語モデルにより、作品内で著しく確率の低い表現、綴りと文脈が近い表記揺れ候補、音素配列や語彙分布から外れた人工言語の誤字候補を提示する。
 - **重大度の分離**: 統計的スコアに基づく指摘は決定的ルールによる `error` と混同しないよう、既定では `info` または `warning` として報告し、更新による境界変動が CI を不用意に止めないようにする。
+
+### 文章構造の可視化 (`viz` と LSP 視覚支援)
+
+前段が生成した共通中間表現 (IR) を再解析なしに整形し、ロジバンと自然言語の文章構造を可視化する機能を備える ([zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L26-L69))。
+
+- **ロジバン構文表示 (`zantufa` の `gau melbi` 継承)**: 冗長な単一語括弧を省いた 4 層括弧 (`(...)`、`[...]`、`{...}`、`&lt;...&gt;` と深さ上付き数字) を基本とし、`--show-selmaho`、`--show-bripau` (`PN`/`BH`/`BT`)、省略終止語の表示切替 (`--hide-elided` / `--show-elided`)、および `bridi` 項スロット表 (`--viz bridi`) を出力できる。
+- **文書スパンと係り受けの可視化**: Markdown、`.gm`、日本語などの文書に対し、見出し、会話 (`「…」` と話者)、引用、注、プレースホルダのアンカー写像 (`--viz spans`)、ならびに文節、係り受け距離、主述関係 (`--viz deps` / `--viz tree`) をテキスト木、Mermaid 図 (`--format mermaid`)、または JSON で出力できる。
+- **LSP 視覚支援**: `panini-lsp` では `documentSymbol`、`inlayHint` (省略 `[CU]`/`[VAU]`、`x1`/`x2` 項番号、話者ラベル)、および `semanticTokens` を通じてエディタ上のリアルタイム構造表示を提供する。
 
 ### 外部拡張インターフェース
 
@@ -151,6 +175,12 @@ flowchart TD
 - **領域セレクタとプロファイル切替**: `scope` (`prose`、`dialogue`、`quote`、`code` 等)、`speaker`、`register`、およびファイルパスを条件に、有効ルール群、重大度 (`error`、`warning`、`info`、`off`)、または閾値を CSS 的カスケードまたは優先順位表で切り替える。
 - **本文非汚染型のサイドカー抑制**: 執筆中の原稿に無視コメントを書き込まずに済むよう、対象範囲の文脈ハッシュと理由を別ファイル（サイドカー抑制ファイル）へ記録し、承認済みの表現を永続的に抑制できるようにする。
 
+### 診断コード、重大度、および LSP 契約
+
+診断コードと重大度および LSP 出力契約は、Golem (`tett23/golem`) の仕様を踏襲する ([diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md))。
+組み込み診断コードは `P` で始まり 5 桁の ASCII 数字が続く `PXXYYY` 形式 (上 2 桁が段階 `01` から `08`、下 3 桁が原因別番号) とし、1 コード 1 原因かつ番号非再利用で運用する。
+重大度は `Error`、`Warning`、`Notice`、`Info` の 4 段階とし、LSP サーバ (`panini-lsp`) ではそれぞれ `Error` (`1`)、`Warning` (`2`)、`Information` (`3`)、`Hint` (`4`) へ写像して `source: "panini-lint"`、UTF-8 または UTF-16 位置、`codeDescription` (`docs/diagnostics.md#pxxyyy`)、`relatedInformation`、および `CodeAction` とともに決定的な整列順序で返す。
+
 ## 6. 導入と運用ワークフロー（仮）
 
 初期導入の障壁を下げつつ決定性を維持するため、利用開始から継続運用までのワークフローを次のように設計する。
@@ -161,11 +191,14 @@ flowchart TD
 2. **観察と提案 (`init --observe`)**: 手元の原稿を一度走査し、常体と敬体の比率、表記揺れ上位候補、未知語候補をサマリ表示し、書き手が選んだ 1〜3 件だけを初期設定として生成する。
 3. **ラチェット昇格と語彙ロック**: 新しい造語や採用したい表記規則が見つかった場合、書き手が承認したものだけを語彙ロックファイルまたは宣言ルール設定へ固定し、日常の Lint は凍結されたモデル、辞書、ロックファイルのみで実行する ([determinism-in-statistical-tokenizer.md](determinism-in-statistical-tokenizer.md#L56-L68))。
 
-### キャッシュと並列処理
+### キャッシュと学習プロファイル分離 (`自分` と `他人` の切り替え)
 
-CLI はファイルを内容ハッシュ（設定、モデル、辞書、および入力内容の結合ハッシュ）でキャッシュし、未変更のファイルの再解析をスキップする。
-実行時は読み込んだバイト列でそのままハッシュ照合を行い、textlint の `"content"` キャッシュ戦略で見られた同一ファイルの二重読込を避ける ([textlint-architecture-and-bottlenecks.md](textlint-architecture-and-bottlenecks.md#L173))。
-ファイル間の処理は決定的な順序で結果を整列することを前提に並列実行し、個々のテキストの解析内部は決定的な単一経路で処理する。
+CLI および LSP は 2 種類のキャッシュを保持し、他人の文章を読んでユーザーの文体学習が汚染されることを防ぐ ([multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L43-L61))。
+
+- **解析キャッシュと学習モデルキャッシュ**: ファイル検査結果キャッシュに加え、`panini-trainer` が構築したユーザー固有の適応済み NPYLM 重みおよび語彙頻度統計を、入力コーパス、辞書群、設定、および固定シードの SHA-256 をキーとして `.panini/cache/models/` 等へキャッシュし、未変更時の再学習を省く。
+- **検査時の学習非更新保証とプロファイル切替**: 通常の検査実行ではいかなるファイルを読んでも学習済みモデルや語彙ロックを書き換えない。さらに `--profile self` (自分の学習済みモデルと選好ルール)、`--profile neutral` (ベースモデルと客観基本規則のみの中立モード)、および `--profile <author-id>` (他者や別作品ごとの独立キャッシュ) を即座に切り替えられる。
+- **文書内引用スパンの自動隔離**: 自分の原稿内であっても `quote` や `author != self` とマークされた領域は学習対象コーパスから除外し、他者の文章で自分のモデルを汚染しない。
+- **並列処理**: 実行時は読み込んだバイト列でそのまま内容ハッシュ照合を行い、textlint の `"content"` キャッシュ戦略で見られた同一ファイルの二重読込を避けつつ ([textlint-architecture-and-bottlenecks.md](textlint-architecture-and-bottlenecks.md#L173))、ファイル間は決定的な順序で結果を整列することを前提に並列実行する。
 
 ## 7. 仮仕様における未決定事項（ADR 候補一覧）
 
@@ -175,9 +208,13 @@ CLI はファイルを内容ハッシュ（設定、モデル、辞書、およ�
 | --- | --- | --- |
 | ワークスペースとクレート構成 | `panini-core` 等のクレート分割と `no_std + alloc` / `std` の境界、MSRV | [docs/specifications.md](../specifications.md#L17-L33) |
 | 中間表現と JSONL スキーマ | スパン、トークン、構文木の厳密な型定義と JSONL レコード形式、遅延 `loc` 変換仕様 | [textlint-architecture-and-bottlenecks.md](textlint-architecture-and-bottlenecks.md#L225-L226) |
-| 日本語前段のモデルと再実装仕様 | NPYLM の設計、点予測と辞書の結合仕様、品詞タグセット、モデルバイナリ形式と整数演算仕様 | [tokenizer-reimplementation-strategy.md](tokenizer-reimplementation-strategy.md#L37-L52) |
-| 決定性とモデル更新運用 | タイブレーク全順序、固定シード学習仕様、語彙ロックと凍結ベースモデルの運用 | [determinism-in-statistical-tokenizer.md](determinism-in-statistical-tokenizer.md#L70-L77) |
-| ロジバン前段と動的 PEG 仕様 | `camxes.peg` 系ベース文法、`zoi` 注釈、`SI`/`SA`/`SU` 消去方式、lujvo 分解の範囲 | [pre-design-technology-survey.md](pre-design-technology-survey.md#L64-L96) |
-| Golem `.gm` 解析と連携仕様 | `.gm` 純 Rust パーサの範囲、ルビや注と数糖衣構文の中間表現、`manifest.toml` と `style.toml` の解決規則 | [golem-gm-format.md](golem-gm-format.md) |
+| 日本語前段のモデルと辞書仕様 | NPYLM の設計、点予測と辞書の結合仕様、標準辞書 (`SudachiDict-small` / `UniDic`) とユーザー辞書階層仕様 | [dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L15-L36) |
+| `peg-hs` 組み込みと `no_std` 境界 | `peg-hs ffi` 静的リンク (CLI/LSP) と `peg-hs.wasm` / 純 Rust フォールバック (`wasm32` / `no_std`) の切り分け仕様 | [multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L7-L16) |
+| 英中韓前段と多言語辞書仕様 | `panini-en` (Brill/FST)、`panini-zh` (NPYLM/MIT 辞書)、`panini-ko` (`mecab-ko-dic` とパッチム規則) の仕様 | [multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L18-L41) |
+| 決定性、学習キャッシュ、著者プロファイル分離 | タイブレーク全順序、学習モデルキャッシュ仕様、`self` / `neutral` / `<author-id>` 切替と引用除外仕様 | [multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L43-L61) |
+| ロジバン前段と `zantufa` 風文法および意味論 | `zantufa` 風整理を取り入れた同梱プロファイル、外部 `--grammar` 境界、`zoi` 注釈、`SI`/`SA`/`SU` 消去、`lujvo` 分解と項構造検査の範囲 | [zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L6-L25) |
+| 文章構造の可視化 (`viz` と LSP 視覚支援) | `gau melbi` 括弧整形と各フラグ、`spans` / `deps` / `bridi` / `mermaid` 出力仕様、`DocumentSymbol` と `InlayHint` の契約 | [zantufa-parser-and-structure-visualization.md](zantufa-parser-and-structure-visualization.md#L26-L69) |
+| Golem `.gm` 解析と `.emet` 連携仕様 | `.gm` 純 Rust パーサの範囲、ルビや注と数糖衣構文の中間表現、`.emet` 展開連携と `manifest.toml` / `style.toml` 解決規則 | [golem-gm-format.md](golem-gm-format.md) |
+| 非リテラルプレースホルダと `--fix` 仕様 | 7 分類品詞アンカー規則の細部、単発置換候補と競合解消 `--fix` の優先順位、透過アンカー保護 | [dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L38-L76) |
 | 文脈スコープとルール DSL | 構造スパン抽出規則、領域別プロファイル上書き規則、宣言的ルールフォーマット、`prh` 互換範囲 | [japanese-rule-ecosystem-and-descriptive-design.md](japanese-rule-ecosystem-and-descriptive-design.md#L105-L109) |
-| 初期既定動作と `--fix` 方針 | ゼロコンフィグ時の既定ルール集合、`--fix` 対応の有無と再解析スコープ | [docs/idea.md](../idea.md#L165-L166) |
+| 初期既定動作と LSP や診断仕様 | ゼロコンフィグ時の既定ルール集合、`PXXYYY` コード区分と重大度変換、`panini-lsp` の増分再解析キャッシュと `Aleph` 統合契約 | [diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md) |
