@@ -6,7 +6,7 @@
 ## 1. プロダクト原則と対象範囲
 
 `panini-lint` は、日本語、英語、中国語、韓国語などの自然言語と、ロジバンおよびその改造版などの人工言語を対象とする、高速かつ記述的な校正ツールである。
-設計全体は、プロダクト哲学に基づく 4 つの原則と、システム設計上の 5 つの要件に従う。
+設計全体は、プロダクト哲学に基づく 4 つの原則と、システム設計上の 6 つの要件に従う。
 
 ### 哲学と運用の原則
 
@@ -20,6 +20,7 @@
 - **決定性の最優先**: 同一の入力テキスト、同一の保存済みモデル、同一の辞書、および同一の設定に対し、実行 OS、CPU アーキテクチャ、並列数によらず常に同一の解析結果と診断結果を返す ([docs/specifications.md](../specifications.md#L11-L15))。
 - **Rust と `no_std` + `alloc` 方針**: 実装言語は Rust とし、コアおよび解析クレートは `no_std` と `alloc` のみで動作させ、CLI クレートのみ `std` を用いる ([docs/specifications.md](../specifications.md#L17-L21))。
 - **第一級ターゲット**: `x86_64-unknown-linux-gnu`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-gnu`、`aarch64-apple-darwin`、`wasm32-unknown-unknown`、`wasm32-wasip1`、`wasm32-wasip2` を第一級ターゲットとする ([docs/specifications.md](../specifications.md#L23-L33))。
+- **エラーおよび診断メッセージの原則**: 出力されるすべてのエラーおよび診断には、利用者が即座に行動できるよう「起きたこと」「原因」「対処方法」の 3 要素を含める ([diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md#L62-L68))。
 - **解析と検査の分離**: 前段が文書ごとに 1 回だけ解析して共通の中間表現を生成し、後段の全検査器がそれを共有することで、textlint でボトルネックとなった重複解析を排除する ([textlint-architecture-and-bottlenecks.md](textlint-architecture-and-bottlenecks.md#L217-L228))。
 - **パーサの `peg-hs` 活用と中核アルゴリズムの再実装**: 構文パーサ (Golem `.gm`、`CommonMark`、およびロジバン系文法) は `tett23/peg-hs` (`peg-hs ffi` と `peg-hs.wasm`) を優先的に活用する ([multilingual-peghs-and-corpus-isolation.md](multilingual-peghs-and-corpus-isolation.md#L7-L16))。一方で統計トークナイザーや統一照合エンジンなどの言語処理中核は、管理下と決定性を守るため論文と既存実装を基に最小限の機能へ絞って Rust (`no_std + alloc`) で再実装する ([tokenizer-reimplementation-strategy.md](tokenizer-reimplementation-strategy.md#L37-L52))。
 
@@ -62,7 +63,7 @@ flowchart TD
 | `panini-ja` / `panini-zh` / `panini-ko` / `panini-en` | `no_std` + `alloc`（学習のみ `panini-trainer`） | 日本語と中国語 (NPYLM と点予測)、韓国語 (`mecab-ko-dic` とハングル音節解析)、英語 (FST 辞書と Brill POS) の決定的前段推論器 |
 | `panini-jbo` | `no_std` + `alloc` (または `peg-hs ffi` / `peg-hs.wasm`) | `zantufa` 風プロファイルを含む PEG 文法解析、`zoi` デリミタ処理、省略終止語復元、`SI`/`SA`/`SU` 前処理消去、項構造意味論検査 |
 | `panini-trainer` | `std` | コーパスからの NPYLM 学習、モデルと辞書のビルド、学習モデルのハッシュキャッシュ、著者別プロファイルと語彙ロック管理 |
-| `panini-lint` / `panini-lsp` | `std` | ファイル探索、`peg-hs ffi` 連携、内容ハッシュキャッシュ、並列実行、設定とユーザー辞書読込、著者切替、LSP と Wasm プラグインホストと JSONL 連携 |
+| `panini` (`panini-cli`) / `panini-lsp` | `std` | ファイル探索、`peg-hs ffi` 連携、内容ハッシュキャッシュ、並列実行、設定とユーザー辞書読込、著者切替、LSP と Wasm プラグインホストと JSONL 連携 |
 
 ## 3. 中間表現（仮）
 
@@ -141,7 +142,7 @@ flowchart TD
 ### 宣言的ルールと統一パターン照合 VM
 
 標準ルールおよび `prh` 相当の辞書置換は、すべて宣言的定義から単一の照合計画またはバイトコード VM へコンパイルして 1 回の走査で評価する ([japanese-rule-ecosystem-and-descriptive-design.md](japanese-rule-ecosystem-and-descriptive-design.md#L14-L32))。
-宣言的ルールは、文字列と正規表現 (`prh` の `expected`、`pattern`/`patterns`、`$1`、および `specs` 互換部分)、トークン列パターン（表層、品詞、活用、原形、確信度）、ロジバン構文木セレクタを条件として記述できる。
+宣言的ルールは、文字列と正規表現 (`prh` 互換および第 7 節で定める多言語拡張)、トークン列パターン（表層、品詞、活用、原形、確信度）、ロジバン構文木セレクタを条件として記述できる。
 これにより `no_std` と `alloc` の環境および `wasm32-unknown-unknown` 上で依存を増やさずに高速かつ決定的に動作する。
 また、各ルールは単発置換候補 (`Suggestion`) を出力でき、`--fix` 実行時は範囲競合および透過アンカー境界の衝突を決定的な優先順位規則で解消して適用する ([dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L38-L45))。
 
@@ -172,16 +173,19 @@ flowchart TD
 
 ### 文脈スコープ制御と抑制
 
-「ここでは指摘し、ここでは指摘しない」という要件を実現するため、後段は前段が付与した構造スパンと属性に基づいてスコープ規則を解決する。
+「ここでは指摘し、ここでは指摘しない」という要件と、小説等で本文に HTML コメントやサイドカー抑制ファイルを置かずに意図的な文法崩しや異言を許容する要件を両立するため、後段は前段が付与した構造スパンおよび表現レジスター属性に基づいてスコープ規則を解決する。
 
-- **領域セレクタとプロファイル切替**: `scope` (`prose`、`dialogue`、`quote`、`code` 等)、`speaker`、`register`、およびファイルパスを条件に、有効ルール群、重大度 (`error`、`warning`、`info`、`off`)、または閾値を CSS 的カスケードまたは優先順位表で切り替える。
-- **本文非汚染型のサイドカー抑制**: 執筆中の原稿に無視コメントを書き込まずに済むよう、対象範囲の文脈ハッシュと理由を別ファイル（サイドカー抑制ファイル）へ記録し、承認済みの表現を永続的に抑制できるようにする。
+- **領域セレクタとプロファイル切替**: `scope` (`prose`、`dialogue`、`quote`、`code` 等)、`speaker`、`register`（`.gm` の `@style` / `[style ...]` や `.emet` コマンド由来のスタイル名）、およびファイルパスを条件に、有効ルール群、重大度 (`error`、`warning`、`info`、`off`)、または閾値を `panini.toml` や `--profile` で切り替える。
+- **`.gm` と `.emet` 宣言注釈の連携**: `.gm` から `@import` する `.emet` モジュールのコマンド定義に対し、`tett23/emet` の宣言注釈 (`@panini(register = :..., disable = [...], train = False)`) を付与することで、原稿側の見た目や組版構造を崩さずに領域別ルール緩和と学習除外を指示できる。
+- **インライン装飾の連続射影**: 文中の `[style <名前>: 散文]` や `.emet` インラインコマンドは文構造を分断しないよう連続した散文として射影しつつ、対応する元範囲へ `register` を付与して局所的に診断を抑制または降格できるようにする。
+- **本文非汚染型のサイドカー抑制（補助手段）**: `.gm` やマークダウン構造で切り分けにくい例外を恒久記録したい場合に備え、対象範囲の文脈ハッシュと理由を別ファイルへ記録するサイドカー抑制方式も補助経路として併存できる。
 
 ### 診断コード、重大度、および LSP 契約
 
 診断コードと重大度および LSP 出力契約は、Golem (`tett23/golem`) の仕様を踏襲する ([diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md))。
 組み込み診断コードは `P` で始まり 5 桁の ASCII 数字が続く `PXXYYY` 形式 (上 2 桁が段階 `01` から `08`、下 3 桁が原因別番号) とし、1 コード 1 原因かつ番号非再利用で運用する。
 重大度は `Error`、`Warning`、`Notice`、`Info` の 4 段階とし、LSP サーバ (`panini-lsp`) ではそれぞれ `Error` (`1`)、`Warning` (`2`)、`Information` (`3`)、`Hint` (`4`) へ写像して `source: "panini-lint"`、UTF-8 または UTF-16 位置、`codeDescription` (`docs/diagnostics.md#pxxyyy`)、`relatedInformation`、および `CodeAction` とともに決定的な整列順序で返す。
+あわせて、メッセージ本文および `panini explain` の解説には「起きたこと」「原因」「対処方法」の 3 要素を必ず備える ([diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md#L62-L68))。
 
 ## 6. 導入と運用ワークフロー（仮）
 
@@ -202,7 +206,87 @@ CLI および LSP は 2 種類のキャッシュを保持し、他人の文章�
 - **文書内引用スパンの自動隔離**: 自分の原稿内であっても `quote` や `author != self` とマークされた領域は学習対象コーパスから除外し、他者の文章で自分のモデルを汚染しない。
 - **並列処理**: 実行時は読み込んだバイト列でそのまま内容ハッシュ照合を行い、textlint の `"content"` キャッシュ戦略で見られた同一ファイルの二重読込を避けつつ ([textlint-architecture-and-bottlenecks.md](textlint-architecture-and-bottlenecks.md#L173))、ファイル間は決定的な順序で結果を整列することを前提に並列実行する。
 
-## 7. 仮仕様における未決定事項（ADR 候補一覧）
+## 7. prh 互換ルールと多言語拡張仕様（仮）
+
+既存の `prh` (`version: 1`) は日本語と ASCII 英数字の混在文書を前提に設計されており、そのままでは英語、中国語、韓国語、ロジバン、および多言語混在文書における表記統一規則を安全かつ表現豊かに記述できない。
+そこで本節では、既存の `prh.yml` 資産との後方互換性を保ちながら多言語対応へ広げる宣言的ルール拡張仕様を定める。
+
+### 従来 prh が多言語で抱える制約
+
+`prh` は Unicode 文字列に対する正規表現置換であるため、文字の並びを照合する範囲では任意の言語の文字種を一応書ける。
+しかし、実用的な多言語校正に適用しようとすると、次の 5 つの設計制約が障壁になる。
+
+| 制約領域 | 従来 prh (`7.0.0`) の挙動 | 多言語および混在文書での問題 |
+| --- | --- | --- |
+| 言語スコープの欠如 | `targets` が `file`、`includes`、`excludes` のみを持つ | 同一文書内の `@lang en` と `@lang ja` 等を切り分けられず、借用語や他言語引用へ誤爆する |
+| ASCII 境界への依存 | `wordBoundary: true` が正規表現 `\b` のみを前後に付加する | 英語の縮約形やハイフン語、ハングルの助詞付き文節、アクセント付き欧文、ロジバン語境界で誤分割が起きる |
+| 日本語専用の自動展開 | `pattern` 省略時の `spreadAlphaNum` が全角英数 `[aAａＡ]` へ展開する | 欧文の大文字小文字保持 (`preserve`) や簡体字と繁体字の対応、ダイアクリティカル正規化を扱えない |
+| 形態論と後続助詞連携 | 置換後の単一文字列と `$1..$99` 展開のみを持つ | 英語の冠詞 `a` と `an` の切替や複数形、韓国語の置換後パッチム変化に伴う助詞異形態の追従ができない |
+| 構造とプレースホルダの分離 | プレーンテキスト走査（または JS AST によるコメント限定抽出） | Markdown や `.gm` のコードブロック、ルビ読み、7 分類プレースホルダ内部を共通 IR に沿って除外できない |
+
+### 後方互換性と安全境界の原則
+
+この拡張仕様は、既存の `prh.yml` を書き換えずにそのまま動かせることを第一の前提とする。
+そのため、新設する多言語フィールドはすべて任意項目とし、従来フィールドしか使われていない規則は upstream `prh` (`version: 1`) と同じ既定解釈（`expected` 省略時展開、`matchMode: surface`、`$1..$99`、`regexpMustEmpty`、`specs`、および `imports` の競合解決と `ignoreRules`）で評価する。
+
+同時に、評価対象テキストには元ファイルそのままではなく、前段 IR が非自然言語スパン（`CodeBlock`、`Frontmatter`、`RubyReading`）および合成プレースホルダ位置を保護した射影テキストを用いる。
+これにより、従来フォーマットのルールであってもコード例や URL 内部へ誤爆せず、`--fix` 時には透過アンカーを跨ぐ破損を防止できる。
+
+### 多言語拡張フィールド仕様
+
+従来の `Rule` オブジェクトおよび設定トップレベルには、次の任意フィールドを追加できるものとする。
+
+| フィールド | 適用単位 | 値と既定値 | 振る舞いの規定 |
+| --- | --- | --- | --- |
+| `lang` | トップレベル / ルール | `ja`、`en`、`zh`、`ko`、`jbo`、`all`、または配列（既定: `all`） | 前段 IR のスパンと文が持つ言語タグが一致する領域だけに規則を適用する |
+| `variant` | トップレベル / ルール | `en-US`、`en-GB`、`zh-Hans`、`zh-Hant-TW`、`zh-Hant-HK`、`jbo-zantufa` 等（既定: 未指定） | 実行時オプションや文書ヘッダの変種指定と一致しない規則を無効化する |
+| `scope` | ルール | `heading`、`paragraph`、`dialogue`、`quote`、`note` の配列（既定: 非コード全散文） | 地の文、会話文、引用、注の文脈ごとに適用有無を制御する |
+| `authorship` | ルール | `self`、`other`、または配列（既定: 両方） | 他者引用スパンを表記統一対象から外すか、対象を限定する |
+| `matchMode` | ルール | `surface`（既定）、`token`、`lemma`、`selmaho` | `token` は空白やハングル境界や縮約形を含む前段トークン境界で一致させ、`lemma` は活用形を含む原形で一致させ、`selmaho` はロジバン品詞類で一致させる |
+| `options.alphaNumExpand` | ルール | 真偽値（既定: `lang` が `ja` を含むまたは未指定のとき `true`、それ以外は `false`） | `pattern` 省略時の半角全角英数自動展開を制御し、欧文や人工言語への不要展開を防ぐ |
+| `options.caseMode` | ルール | `exact`（既定、ただし `/i` 時は大文字小文字無視）、`ignore`、`preserve` | `preserve` は検出語の全小文字、先頭大文字、全大文字のパターンを `expected` へ引き継ぐ |
+| `options.unicodeNorm` | ルール | `none`（既定）、`nfc` | 照合時に正準等価文字列を NFC として比較し、元オフセット範囲へ単一置換を作る |
+| `postAdjust` | ルール | `none`（既定）、`en-article`、`ko-josa` | 置換語の音声とパッチム変化に応じて直前または直後の機能語を連動補正する |
+
+`postAdjust` が持つ 2 つの連動補正規則は、単発の誤記ではなく隣接要素との文法的矛盾を防ぐために設ける。
+
+- **`en-article` (英語不定冠詞連動)**: 置換先の `expected` 語が母音音価と子音音価の間で切り替わり、直前トークンが独立した `a` または `an` である場合、診断範囲を冠詞開始位置まで広げて単一の置換候補 (`FixSuggestion`) を生成する。
+- **`ko-josa` (韓国語助詞連動)**: 置換直後の文字が韓国語助詞（`은`/`는`、`이`/`가`、`을`/`를`、`과`/`와`、`으로`/`로`、`아`/`야`）である場合、置換語末尾ハングル音節または数値プレースホルダのパッチム有無（および `으로`/`로` における ㄹ 終声の例外）を再計算し、必要なら助詞も含めた一括置換候補を生成する。
+
+自己検証 (`specs`) についても、従来の `from` と `to` に加えて任意の `lang` と `variant` を書けるようにし、`matchMode`、`caseMode: preserve`、および `postAdjust` を含むルール全体をファイル読込時に評価する。
+自己検証の不一致、YAML や正規表現の構文エラー、および本文への一致診断は、それぞれ `P03102`、`P03101`、`P05101` の診断コードで報告し、すべて「起きたこと」「原因」「対処方法」の 3 要素を含める ([diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md#L62-L68))。
+
+```yaml
+version: 1
+rules:
+  - expected: colour
+    pattern: color
+    lang: en
+    variant: en-GB
+    matchMode: lemma
+    options:
+      caseMode: preserve
+    specs:
+      - from: Color and colors
+        to: Colour and colours
+  - expected: hour
+    pattern: second
+    lang: en
+    postAdjust: en-article
+    specs:
+      - from: a second
+        to: an hour
+  - expected: 프로그램
+    pattern: 소프트웨어
+    lang: ko
+    matchMode: token
+    postAdjust: ko-josa
+    specs:
+      - from: 소프트웨어가 필요하다.
+        to: 프로그램이 필요하다.
+```
+
+## 8. 仮仕様における未決定事項（ADR 候補一覧）
 
 本仮仕様を正式な仕様へ移すにあたり、以下の項目は個別の ADR として決定と検証を行う。
 
@@ -219,10 +303,10 @@ CLI および LSP は 2 種類のキャッシュを保持し、他人の文章�
 | プラグインの口と Wasm ABI 契約 | 5 つの拡張ポイント、`panini_abi_version` リリース同期規則、`<plugin>/<code-suffix>` 検証、データ添付と `wasmtime` 資源上限 | [plugin-interface-design.md](plugin-interface-design.md) |
 | Golem `.gm` 解析と `.emet` 連携仕様 | `.gm` 純 Rust パーサの範囲、ルビや注と数糖衣構文の中間表現、`.emet` 展開連携と `manifest.toml` / `style.toml` 解決規則 | [golem-gm-format.md](golem-gm-format.md) |
 | 非リテラルプレースホルダと `--fix` 仕様 | 7 分類品詞アンカー規則の細部、単発置換候補と競合解消 `--fix` の優先順位、透過アンカー保護 | [dictionary-and-placeholder-pos-design.md](dictionary-and-placeholder-pos-design.md#L38-L76) |
-| 文脈スコープとルール DSL | 構造スパン抽出規則、領域別プロファイル上書き規則、宣言的ルールフォーマット、`prh` 互換範囲 | [japanese-rule-ecosystem-and-descriptive-design.md](japanese-rule-ecosystem-and-descriptive-design.md#L105-L109) |
+| 文脈スコープと `prh` 多言語拡張ルール DSL | 構造スパン抽出規則、領域別プロファイル上書き、`prh` v1 互換範囲、および第 7 節の多言語拡張 (`lang`、`matchMode`、`caseMode`、`postAdjust`) の詳細 | [japanese-rule-ecosystem-and-descriptive-design.md](japanese-rule-ecosystem-and-descriptive-design.md#L105-L109) |
 | 初期既定動作と LSP や診断仕様 | ゼロコンフィグ時の既定ルール集合、`PXXYYY` コード区分と重大度変換、`panini-lsp` の増分再解析キャッシュと `Aleph` 統合契約 | [diagnostic-codes-and-lsp-severity.md](diagnostic-codes-and-lsp-severity.md) |
 
-## 8. PoC による実証と設計上の知見
+## 9. PoC による実証と設計上の知見
 
 ADR 策定前の実現可能性検証として、外部クレート依存を持たない独立プロトタイプをローカルの未コミット PoC ワークスペース (`poc/`) に実装して動作を確かめた。
 `no_std` と `alloc` の 6 クレート (`poc-core`、`poc-markup`、`poc-ja`、`poc-multilingual`、`poc-jbo`、`poc-viz`)、WASI プラグイン (`poc-wasi`)、および CLI と LSP (`poc-cli`) が連携し、設計上の要所が実コードで成立することを確認した。
@@ -230,7 +314,8 @@ ADR 策定前の実現可能性検証として、外部クレート依存を持�
 実機で確かめた到達点とターゲット別の構築状況は次のとおりである。
 
 - **多言語およびロジバンの一括処理**: 7 分類プレースホルダの透過写像 (`[index]` 等) と `--fix` 境界保護、日本語 Viterbi と係り受け距離と鏡レポート、英語の冠詞素性、中国語の簡繁混在、韓国語のパッチム判定、および `zantufa` 風ロジバンの `SE` と `FA` 解決と `gau melbi` 可視化まで一気通貫で動作した。
-- **クロスコンパイルと外部拡張**: 全 6 つのコアが `wasm32-unknown-unknown`、`x86_64-unknown-linux-gnu`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-gnu` で構築でき、`poc-wasi` を `wasm32-wasip1` としてコンパイルして `wasmtime` 上から `panini-lint` ホストの JSONL パイプおよび名前空間 `<plugin>/<code-suffix>` で呼び出せた。
+- **クロスコンパイルと外部拡張**: 全 6 つのコアが `wasm32-unknown-unknown`、`x86_64-unknown-linux-gnu`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-gnu` で構築でき、`poc-wasi` を `wasm32-wasip1` としてコンパイルして `wasmtime` 上から CLI ホスト (`panini`) の JSONL パイプおよび名前空間 `<plugin>/<code-suffix>` で呼び出せた。
+- **`prh` v1 互換および第 7 節多言語拡張 (`--rules`、`--variant`)**: 外部依存なしの `#![no_std]` YAML/正規表現/NFC 正規化エンジンを `poc-core` へ実装し、否定先読み `(?!口)`、`regexpMustEmpty`、`$1` キャプチャ展開、`imports` 継承と循環検出、`specs` 自己検証 (`P03102`) に加え、`lang`、`variant`、`scope`、`authorship`、`matchMode` (`surface` / `token` / `lemma` / `selmaho`)、`options.alphaNumExpand`、`options.caseMode: preserve`、`options.unicodeNorm: nfc`、および `postAdjust` (`en-article` / `ko-josa`) の動作と `--fix` 適用を確認した。
 - **学習キャッシュと LSP**: SHA-256 キーによる `.panini/cache/models/` へのモデル保存と再学習スキップ、引用ブロックからの学習除外、および LSP (`publishDiagnostics`、`codeAction`、`documentSymbol`、`inlayHint`) の往復応答を確認した。
 
 一方で、PoC と `peg-hs` の実機実験を通じて、今後の個別 ADR に織り込むべき具体的な設計課題も明らかになった。

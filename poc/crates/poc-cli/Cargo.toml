@@ -1,0 +1,20 @@
+[package]
+name = "poc-cli"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "panini"
+path = "src/main.rs"
+
+[dependencies]
+poc-core = { path = "../poc-core" }
+poc-markup = { path = "../poc-markup" }
+poc-ja = { path = "../poc-ja" }
+poc-multilingual = { path = "../poc-multilingual" }
+poc-jbo = { path = "../poc-jbo" }
+poc-viz = { path = "../poc-viz" }
+
+[dev-dependencies]
+poc-plugin-glossary-wasm = { path = "../poc-plugin-glossary-wasm" }

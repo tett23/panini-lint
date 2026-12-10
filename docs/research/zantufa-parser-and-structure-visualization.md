@@ -63,7 +63,7 @@
 
 | 実行経路 | 提供手段 | 主な用途 |
 | --- | --- | --- |
-| CLI (`panini-lint viz`) | `brackets`、`tree`、`bridi`、`spans`、`deps`、`mermaid` | ターミナルでのロジバン構文確認、係り受けデバッグ、図版生成 |
+| CLI (`panini viz`) | `brackets`、`tree`、`bridi`、`spans`、`deps`、`mermaid` | ターミナルでのロジバン構文確認、係り受けデバッグ、図版生成 |
 | LSP (`panini-lsp`) | `textDocument/documentSymbol`、`inlayHint`、`semanticTokens` | `Aleph` 等のエディタ上で見出しや会話の階層移動、省略された `[CU]`/`[VAU]` や `x1`/`x2` 項番号や話者のインライン表示、語類と品詞の強調を行う |
 
 LSP の `InlayHint` と CLI の `brackets` / `spans` 出力はともに共通 IR のバイトオフセットとノード属性から生成されるため、CLI で確認した構文解釈とエディタ上の表示が食い違うことはない。

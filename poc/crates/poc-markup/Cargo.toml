@@ -1,0 +1,8 @@
+[package]
+name = "poc-markup"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+poc-core = { path = "../poc-core" }

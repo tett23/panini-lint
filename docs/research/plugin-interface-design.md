@@ -39,7 +39,7 @@
 
 - **診断コードの組み立て (`<plugin-name>/<code-suffix>`)**: プラグインは英小文字で始まり英小文字、数字、ハイフン (`-`) のみから成る接尾辞 (`[a-z][a-z0-9-]*`) だけを返し、ホストが設定上のプラグイン宣言名を前に付けて `glossary/unknown-term` のような診断コードを組み立てる。組み込みコード形式 `PXXYYY` を返すプラグイン出力は不正出力エラー (`P06xxx`) として拒否する。
 - **範囲検証と透過アンカー保護**: プラグインが返す各診断のバイト範囲 `[start, end)` は要求時に渡した対象文書の長さ以下でなければならず、`Suggestion` (単発置換候補) は `TransparentAnchor` を跨ぐ編集を禁止する。範囲外の診断や不正な置換範囲はホスト側で棄却し、プラグイン不正出力エラーとして扱う。
-- **重大度と `explain` 連携**: プラグインは `Error`、`Warning`、`Notice`、`Info` の 4 段階重大度を返せる。さらに `panini_describe` で各コードの短い説明を宣言した場合は、`panini-lint explain <plugin>/<code-suffix>` でも参照できる。
+- **重大度と `explain` 連携**: プラグインは `Error`、`Warning`、`Notice`、`Info` の 4 段階重大度を返せる。さらに `panini_describe` で各コードの短い説明を宣言した場合は、`panini explain <plugin>/<code-suffix>` でも参照できる。
 
 ### データの添付と起動時検証
 

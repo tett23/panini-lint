@@ -57,4 +57,12 @@ Golem (`Diagnostic.hs:38-45`、`docs/diagnostics.md:24`) と同じく、重大�
 
 1. **パイプライン適用順**: `settleDiagnostic` (関連位置の解決) → `adjustForProfile` (プロファイル適用) → `silenceNotices` → `silenceInfo` → (CLI 非 `--verbose` 時は `dropInfo`) → `sortDiagnostics`。
 2. **決定的な整列キー**: 重大度層 (`Error` と `Warning` を層 `0`、`Notice` を層 `1`、`Info` を層 `2`) を第一キーとし、同一層内では `Error` と `Warning` を分けずに `diagCode`、ファイル、開始オフセット、終了オフセット、メッセージ、その他付帯情報の辞書順で整列する。
-3. **`docs/diagnostics.md` と `explain` の整合検証**: すべての使用中 `P` コードを `docs/diagnostics.md` に節 (`## PXXYYY`) として記載し、CLI の `panini-lint explain <CODE>` で参照できるようにするとともに、ソース内の全コード定義と `docs/diagnostics.md` の重大度および状態の一致を自動テストで強制する (`docs/diagnostics.md:30-36`)。
+3. **`docs/diagnostics.md` と `explain` の整合検証**: すべての使用中 `P` コードを `docs/diagnostics.md` に節 (`## PXXYYY`) として記載し、CLI の `panini explain <CODE>` で参照できるようにするとともに、ソース内の全コード定義と `docs/diagnostics.md` の重大度および状態の一致を自動テストで強制する (`docs/diagnostics.md:30-36`)。
+
+## 5. エラーおよび診断メッセージの構成要素
+
+[provisional-specification.md](provisional-specification.md#L23) の仮仕様における原則に従い、組み込み処理、CLI の設定エラー、プラグイン実行失敗、および通常の校正診断を含むすべてのメッセージは、次の 3 要素を欠かさず提示する。
+
+- **起きたこと**: どの処理または検査で何が発生したかを、位置と対象を添えて明示する。
+- **原因**: その結果を引き起こした具体的な要因 (構文誤り、循環、署名不一致、該当規則など) を示す。
+- **対処方法**: 設定ファイルの修整例、フラグの切り替え、単発置換候補 (`Suggestion`) など、利用者が取るべき次の手順を示す (`panini explain` の解説にも必ず含める)。

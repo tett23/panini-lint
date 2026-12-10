@@ -1,0 +1,13 @@
+[package]
+name = "poc-viz"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+poc-core = { path = "../poc-core" }
+poc-ja = { path = "../poc-ja" }
+poc-jbo = { path = "../poc-jbo" }
+
+[dev-dependencies]
+poc-markup = { path = "../poc-markup" }

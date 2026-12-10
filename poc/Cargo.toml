@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/poc-core",
+    "crates/poc-markup",
+    "crates/poc-ja",
+    "crates/poc-multilingual",
+    "crates/poc-jbo",
+    "crates/poc-viz",
+    "crates/poc-wasi",
+    "crates/poc-plugin-glossary-wasm",
+    "crates/poc-plugin-glossary-wasi",
+    "crates/poc-cli",
+]
+exclude = ["crates/poc-plugin-glossary-cdylib"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+[profile.release]
+panic = "abort"

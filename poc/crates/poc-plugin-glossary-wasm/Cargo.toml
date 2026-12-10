@@ -1,0 +1,5 @@
+[package]
+name = "poc-plugin-glossary-wasm"
+edition.workspace = true
+license.workspace = true
+version.workspace = true

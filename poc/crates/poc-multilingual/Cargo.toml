@@ -1,0 +1,11 @@
+[package]
+name = "poc-multilingual"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+poc-core = { path = "../poc-core" }
+
+[dev-dependencies]
+poc-markup = { path = "../poc-markup" }

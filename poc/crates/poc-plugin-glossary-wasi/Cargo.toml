@@ -1,0 +1,8 @@
+[package]
+name = "poc-plugin-glossary-wasi"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+poc-plugin-glossary-wasm = { path = "../poc-plugin-glossary-wasm" }

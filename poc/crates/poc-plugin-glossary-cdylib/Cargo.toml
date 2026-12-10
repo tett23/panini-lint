@@ -1,0 +1,16 @@
+[package]
+name = "poc-plugin-glossary-cdylib"
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+poc-plugin-glossary-wasm = { path = "../poc-plugin-glossary-wasm" }
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true
