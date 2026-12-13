@@ -1,0 +1,16 @@
+#!/bin/sh
+# Print the seconds since the first CI step.
+set -eu
+
+case ${PANINI_CI_STARTED_AT:-} in
+    ''|*[!0-9]*)
+        printf '%s\n' 'PANINI_CI_STARTED_AT must be an epoch second' >&2
+        exit 1
+        ;;
+esac
+now=$(date +%s)
+if [ "$now" -lt "$PANINI_CI_STARTED_AT" ]; then
+    printf '%s\n' 'CI start time is in the future' >&2
+    exit 1
+fi
+printf '%s\n' "$((now - PANINI_CI_STARTED_AT))"

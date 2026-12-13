@@ -1,0 +1,54 @@
+#!/bin/sh
+# Check the pinned budget-check output without invoking its issue reporter.
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    printf '%s\n' 'Usage: bin/check-budget-results RESULT' >&2
+    exit 1
+fi
+
+LC_ALL=C exec awk -F "$(printf '\037')" '
+    function invalid(message) {
+        print "budget-check: " message > "/dev/stderr"
+        malformed = 1
+    }
+
+    NR == 1 {
+        if (NF != 3 || $1 != "budget-check-results 1" || $2 != "docs/budgets.md" ||
+            length($3) != 40 || $3 !~ /^[0-9a-f]+$/) {
+            invalid("invalid results header")
+        }
+        next
+    }
+
+    $1 == "E" {
+        invalid("measurement failed: " $2 " " $3)
+        next
+    }
+
+    NF != 8 || $1 != "R" || $2 == "" || $3 == "" || $4 != "<=" ||
+        $5 !~ /^[0-9]+(\.[0-9]+)?$/ || $7 == "" || $8 !~ /^[0-9]+(\.[0-9]+)?$/ {
+        invalid("invalid measurement row at line " NR)
+        next
+    }
+
+    {
+        if ($6 != "bin/ci-elapsed-seconds" && $6 != "bin/measure-lint-ms") {
+            invalid("unrecognized measurement command at line " NR)
+        } else if (seen[$6]++ || names[$2]++) {
+            invalid("duplicate measurement for " $6)
+        } else {
+            state = ($8 + 0 <= $5 + 0) ? "pass" : "FAIL"
+            printf "%s: %s %s / %s %s (%s)\n", $2, $8, $3, $4, $5, state
+            if (state == "FAIL") violated = 1
+        }
+    }
+
+    END {
+        if (NR != 3 || seen["bin/ci-elapsed-seconds"] != 1 || seen["bin/measure-lint-ms"] != 1) {
+            invalid("expected exactly one CI and one lint measurement")
+        }
+        if (malformed) exit 1
+        if (violated) exit 2
+    }
+' "$1"
