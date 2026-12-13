@@ -1,0 +1,32 @@
+id	language	type	evidence	source	location
+ja01	ja	同音語	コーパス収録差分	https://github.com/angular/angular-ja/commit/2f3f95b480f69b20cccc6c125d67d6b984d3d8b0	aio-ja/content/tutorial/toh-pt0.md, edit 0
+ja02	ja	同音語	コーパス収録差分	https://github.com/angular/angular-ja/commit/8cb241c6017de712c57a401cc92559a1c377f417	aio-ja/content/guide/http.md, edit 0
+ja03	ja	同音語	コーパス収録差分	https://github.com/asciidwango/js-primer/commit/c785f0ec9fe781b24273563d614ab06c0774efce	source/basic/operator/README.md, edit 0
+ja04	ja	重複	コーパス収録差分	https://github.com/adjust/android_sdk/commit/5207892dc4d87669375624cd59dec31d3e783ec9	doc/japanese/pre_install_tracker_tool_ja.md, edit 0
+ja05	ja	脱字	コーパス収録差分	https://github.com/asciidwango/js-primer/commit/ce44d3d841052a388b22237a4d83fa3b5b4aa91c	source/cheetsheet/README.md, edit 0
+ja06	ja	脱字	コーパス収録差分	https://github.com/angular/angular-ja/commit/ab994e485d4995e6441d31caafe4bcbd31d293dd	aio-ja/content/tutorial/index.md, edit 0
+ja07	ja	重複	コーパス収録差分	https://github.com/domaframework/doma/commit/1c9c18a056054f87c7b04564225e12e26b9cc6ea	docs/sources/expression.rst, edit 0
+ja08	ja	同音語	コーパス収録差分	https://github.com/bearsunday/BEAR.Sunday/commit/bece5cf684f25d7e0e085b390ecc41405b5421e7	README.md, edit 1
+ja09	ja	脱字	公開コミット照合	https://github.com/rust-lang-ja/book-ja/commit/2695686058d472da250dad57c73db3d27cc90678	src/ch02-00-guessing-game-tutorial.md:405
+ja10	ja	脱字	公開コミット照合	https://github.com/rust-lang-ja/book-ja/commit/4de92d6726dc6ddfd8a840fcdf9c51af9c3dcae0	src/ch02-00-guessing-game-tutorial.md:1596
+ja11	ja	濁点	公開コミット照合	https://github.com/rust-lang-ja/book-ja/commit/0b84a7b5273b8bd790be73e648ecde24a8debc55	src/ch09-03-to-panic-or-not-to-panic.md:80
+ja12	ja	同音語	公開コミット照合	https://github.com/rust-lang-ja/book-ja/commit/fb33d7601b6b9b2477c20bf04efea5588b2be4ae	src/ch17-03-oo-design-patterns.md:33
+ja13	ja	同音語	公開コミット照合	https://github.com/rust-lang-ja/book-ja/commit/3fa57a42a95aa26b40e4f30d81244dadf1eacd4c	src/ch19-03-advanced-traits.md:191
+ja14	ja	同音語	論文掲載の観察例	https://www.jstage.jst.go.jp/article/jsik/24/2/24_2014_019/_pdf#page=4	相良かおる、206–207頁、字形の似ている漢字による誤変換例
+ja15	ja	同音語	論文掲載の観察例	https://www.jstage.jst.go.jp/article/jsik/24/2/24_2014_019/_pdf#page=4	相良かおる、207頁、一部の単語が同音異義語に誤変換
+ja16	ja	同音語	論文掲載の観察例	https://www.jstage.jst.go.jp/article/jsik/24/2/24_2014_019/_pdf#page=4	相良かおる、207頁、一部の単語が同音異義語に誤変換
+ja17	ja	同音語	論文掲載の観察例	https://www.jstage.jst.go.jp/article/jsik/24/2/24_2014_019/_pdf#page=4	相良かおる、207頁、一部の単語が同音異義語に誤変換
+ja18	ja	転置	出版社正誤表	https://jimotonohon.jp/news_old/teisei.html	写真集 関東大震災、9頁
+ja19	ja	固有名詞	出版社正誤表	https://jimotonohon.jp/news_old/teisei.html	写真集 関東大震災、88頁
+ja20	ja	脱字	出版社正誤表	https://www.msz.co.jp/news/misuzu/correct/	エミリ・ディキンスン家のネズミ、第1刷、5頁4行目
+ja21	ja	文字の取り違え	出版社正誤表	https://www.msz.co.jp/news/misuzu/correct/	マックス・ビル論考集、第1刷、315頁後ろから3行目
+ja22	ja	転置	出版社正誤表	https://www.kashiwashobo.co.jp/files/%E6%AD%A3%E8%AA%A4%E8%A1%A8%EF%BC%88%E8%B5%A4%E3%81%84%E9%B3%A5%E4%BA%8B%E5%85%B8%EF%BC%8920190520.pdf#page=1	赤い鳥事典、515頁
+en01	en	脱字	公開コミット照合	https://github.com/commonmark/commonmark-spec/commit/a0a91dd21bccb2a20dfd76f0147125f3a1d00673	spec.txt:341
+en02	en	脱字	公開コミット照合	https://github.com/commonmark/commonmark-spec/commit/6b5342f85476e28685a99a5ce13194e8d527f6b5	spec.txt:4533
+en03	en	脱字	公開コミット照合	https://github.com/commonmark/commonmark-spec/commit/542446ab42d323a81f4d7d1e5421359aa42b8357	spec.txt:5568
+en04	en	実在語	公開コミット照合	https://github.com/commonmark/commonmark-spec/commit/2c598fb3c8a0bd7e150d6dfd8655d6b752ebb1a5	spec.txt:9549
+en05	en	実在語	論文掲載の観察例	https://aclanthology.org/L10-1077.pdf#page=7	Pedler・Mitton、表14
+zh01	zh	文字の取り違え	論文掲載の観察例	https://aclanthology.org/2023.acl-long.600.pdf#page=4	LEMON、図3、医療
+zh02	zh	語の取り違え	論文掲載の観察例	https://aclanthology.org/2023.acl-long.600.pdf#page=4	LEMON、図3、小説
+es01	es	固有名詞の衍字	著者側の正誤表	https://www.fundeu.es/sobre-fundeurae/manual-de-espanol-urgente-fe-de-erratas/	Manual de español urgente、130頁
+es02	es	余分な文字	著者側の正誤表	https://www.fundeu.es/sobre-fundeurae/manual-de-espanol-urgente-fe-de-erratas/	Manual de español urgente、44頁、2.41
