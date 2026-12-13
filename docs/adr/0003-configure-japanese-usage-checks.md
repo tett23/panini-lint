@@ -1,6 +1,6 @@
 # ADR 0003: 日本語の語法と文体をプロジェクトごとに検査する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
