@@ -14,10 +14,12 @@ textlint の再実装ではなく、文法による構文解析と、統計に�
 ## 誤字候補と和欧間のスペース
 
 日本語と英語の誤字候補は、対象言語のモデルを指定したときに表示する。
-モデルの作成と評価の手順は[仕様](docs/specifications.md#誤字候補のオフラインモデル)を参照。
+日本語では、訂正履歴と修正済み文の出現頻度を使い、文字の置換、脱落、重複を検査するモデルも作れる。
+モデルの作成と評価の手順は[仕様](docs/specifications.md#モデルの生成と評価)を参照。
 
 ```sh
 cargo run --manifest-path poc/Cargo.toml -p poc-cli -- lint --lang en --typo-model en.model article.md
+cargo run --manifest-path poc/Cargo.toml -p poc-cli -- lint --lang ja --typo-model ja-context.model article.md
 ```
 
 和文と英数字の境界にスペースを入れるかは `--ja-alnum-space require|forbid|ignore` で選べる。

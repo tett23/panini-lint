@@ -11,7 +11,15 @@ use crate::ir::{DocumentIr, LangCode, SpanKind};
 use crate::span::ByteRange;
 use crate::unicode_nfc::normalize_nfc;
 
+mod context_frequency;
+
+use context_frequency::ContextModel;
+pub use context_frequency::{
+    CONTEXT_BOUNDARIES, CONTEXT_SHAPES, ContextText, MAX_CONTEXT_EDIT, MAX_CONTEXT_WINDOW,
+};
+
 const HEADER: &str = "PANINI-TYPO\t1";
+const CONTEXT_HEADER: &str = "PANINI-TYPO\t2";
 const NORMALIZATION: &str = "panini-nfc1";
 const BOUNDARIES: &str = "ja-graphemes-en-words1";
 const MAX_WINDOWS: usize = 24;
@@ -105,21 +113,36 @@ pub struct TypoModel {
     grams: BTreeMap<String, i32>,
     confusions: BTreeMap<String, BTreeMap<String, i32>>,
     max_window: usize,
+    context: Option<ContextModel>,
 }
 
 impl TypoModel {
     pub fn parse(source: &str) -> Result<Self, String> {
         let mut lines = source.lines();
         let first = lines.next().ok_or("empty typo model")?;
-        let tail = first
-            .strip_prefix(HEADER)
-            .and_then(|rest| rest.strip_prefix('\t'))
-            .ok_or("unrecognized typo model format or version")?;
+        let header = |version| first.strip_prefix(version)?.strip_prefix('\t');
+        let (tail, contextual) = if let Some(tail) = header(HEADER) {
+            (tail, false)
+        } else if let Some(tail) = header(CONTEXT_HEADER) {
+            (tail, true)
+        } else {
+            return Err("unrecognized typo model format or version".into());
+        };
+        let boundaries = if contextual {
+            CONTEXT_BOUNDARIES
+        } else {
+            BOUNDARIES
+        };
         let fields: Vec<_> = tail.split('\t').collect();
-        let [language, NORMALIZATION, BOUNDARIES, limit, margin] = fields.as_slice() else {
+        let [language, NORMALIZATION, version, limit, margin] = fields.as_slice() else {
             return Err("unrecognized typo normalization or token boundaries".into());
         };
-        let language = TypoLanguage::parse(language).ok_or("unsupported typo model language")?;
+        if *version != boundaries {
+            return Err("unrecognized typo normalization or token boundaries".into());
+        }
+        let language = TypoLanguage::parse(language)
+            .filter(|lang| !contextual || *lang == TypoLanguage::Ja)
+            .ok_or("unsupported typo model language")?;
         let limit = limit
             .parse::<usize>()
             .ok()
@@ -141,7 +164,21 @@ impl TypoModel {
             grams: BTreeMap::new(),
             confusions: BTreeMap::new(),
             max_window: 1,
+            context: None,
         };
+        if contextual {
+            let mut context = ContextModel::default();
+            for (index, line) in lines.enumerate() {
+                if !context.parse_row(line) {
+                    return Err(format!(
+                        "invalid or duplicate typo model row at line {}",
+                        index + 2
+                    ));
+                }
+            }
+            model.context = Some(context);
+            return Ok(model);
+        }
         for (index, line) in lines.enumerate() {
             let fields: Vec<_> = line.split('\t').collect();
             let ok = match fields.as_slice() {
@@ -224,6 +261,14 @@ impl TypoModel {
             "{HEADER}\t{}\t{NORMALIZATION}\t{BOUNDARIES}\t{limit}\t{margin}\n",
             language.as_str()
         )
+    }
+
+    pub fn context_header(limit: usize, margin: i32) -> String {
+        format!("{CONTEXT_HEADER}\tja\t{NORMALIZATION}\t{CONTEXT_BOUNDARIES}\t{limit}\t{margin}\n")
+    }
+
+    pub fn is_context_frequency(&self) -> bool {
+        self.context.is_some()
     }
 
     pub fn language(&self) -> TypoLanguage {
@@ -368,6 +413,9 @@ impl TypoModel {
         range: ByteRange,
         mode: ScoreMode,
     ) -> Vec<RankedPosition> {
+        if let Some(model) = &self.context {
+            return model.rank_covering([(0, text)], range, self.limit);
+        }
         let all = units(self.language, text);
         let before = all.partition_point(|unit| unit.start <= range.start as usize);
         let first = before.saturating_sub(self.max_window + 1);
@@ -386,6 +434,9 @@ impl TypoModel {
     }
 
     pub fn find(&self, text: &str, mode: ScoreMode) -> Vec<TypoMatch> {
+        if let Some(model) = &self.context {
+            return model.find([(0, text)], self.margin);
+        }
         let all = units(self.language, text);
         let mut found = Vec::new();
         self.visit_windows(text, &all, 0..all.len(), |start, end, range| {
@@ -402,6 +453,26 @@ impl TypoModel {
             }
         });
         found
+    }
+
+    pub fn find_contextual(&self, source: &str, ranges: &[ByteRange]) -> Vec<TypoMatch> {
+        self.context.as_ref().map_or_else(Vec::new, |model| {
+            model.find(context_prose(source, ranges), self.margin)
+        })
+    }
+
+    pub fn rank_contextual(
+        &self,
+        source: &str,
+        ranges: &[ByteRange],
+        edit: ByteRange,
+    ) -> Vec<RankedPosition> {
+        self.context.as_ref().map_or_else(Vec::new, |model| {
+            let ranges = ranges
+                .iter()
+                .filter(|range| range.start <= edit.start && edit.end <= range.end);
+            model.rank_covering(context_prose(source, ranges), edit, self.limit)
+        })
     }
 
     fn visit_windows(
@@ -578,91 +649,129 @@ pub fn diagnostics(
     if models.is_empty() && spacing == JaAlnumSpace::Ignore {
         return diags;
     }
-    let projection = &ir.projection;
-    for span in &ir.spans {
-        if matches!(
-            span.kind,
-            SpanKind::CodeBlock | SpanKind::Frontmatter | SpanKind::RubyReading
-        ) {
-            continue;
-        }
+    let mut context_ranges = Vec::new();
+    let mut context_model = None;
+    let typo_diagnostic = |start: u32, hit: TypoMatch| Diagnostic {
+        path: ir.header.path.clone(),
+        range: ByteRange::new(start + hit.range.start, start + hit.range.end),
+        severity: Severity::Warning,
+        code: DiagnosticCode::builtin(TYPO_CODE).unwrap(),
+        message: format!("誤字の可能性があります。訂正候補「{}」", hit.replacement),
+        suggestion: None,
+    };
+    for (language, range) in prose_ranges(ir) {
         let model = models
             .iter()
             .copied()
-            .find(|model| model.language.lang_code() == span.lang);
-        if model.is_none() && (spacing == JaAlnumSpace::Ignore || span.lang != LangCode::Ja) {
+            .find(|model| model.language.lang_code() == language);
+        if model.is_none() && (spacing == JaAlnumSpace::Ignore || language != LangCode::Ja) {
             continue;
         }
-        let first = projection
-            .segments
-            .partition_point(|s| s.proj_end <= span.projected_range.start);
-        for segment in &projection.segments[first..] {
-            if segment.proj_start >= span.projected_range.end {
-                break;
-            }
-            // A literal segment is the exact contiguous part of the original text.
-            // Placeholders and inline markup form hard context and edit boundaries.
-            if segment.placeholder_id.is_some()
-                || segment.proj_end - segment.proj_start != segment.src_end - segment.src_start
-            {
-                continue;
-            }
-            let start = segment.src_start
-                + span
-                    .projected_range
-                    .start
-                    .saturating_sub(segment.proj_start);
-            let end = segment.src_end - segment.proj_end.saturating_sub(span.projected_range.end);
-            let Some(prose) = source.get(start as usize..end as usize) else {
-                continue;
-            };
-            if let Some(model) = model {
+        let start = range.start;
+        let end = range.end;
+        let Some(prose) = source.get(start as usize..end as usize) else {
+            continue;
+        };
+        if let Some(model) = model {
+            if model.is_context_frequency() {
+                context_model = Some(model);
+                context_ranges.push(range);
+            } else {
                 diags.extend(
                     model
                         .find(prose, ScoreMode::History)
                         .into_iter()
-                        .map(|hit| Diagnostic {
-                            path: ir.header.path.clone(),
-                            range: ByteRange::new(start + hit.range.start, start + hit.range.end),
-                            severity: Severity::Warning,
-                            code: DiagnosticCode::builtin(TYPO_CODE).unwrap(),
-                            message: format!(
-                                "誤字の可能性があります。訂正候補「{}」",
-                                hit.replacement
-                            ),
-                            suggestion: None,
-                        }),
+                        .map(|hit| typo_diagnostic(start, hit)),
                 );
             }
-            if span.lang == LangCode::Ja && spacing != JaAlnumSpace::Ignore {
-                let expected = if spacing == JaAlnumSpace::Require {
-                    " "
+        }
+        if language == LangCode::Ja && spacing != JaAlnumSpace::Ignore {
+            let expected = if spacing == JaAlnumSpace::Require {
+                " "
+            } else {
+                ""
+            };
+            for gap in ascii_boundaries(prose).filter(|gap| gap.len() != expected.len()) {
+                let range = ByteRange::new(start + gap.start as u32, start + gap.end as u32);
+                let title = if expected.is_empty() {
+                    "和文と英数字の間のスペースを取り除く"
                 } else {
-                    ""
+                    "和文と英数字の間を半角スペース一つにする"
                 };
-                for gap in ascii_boundaries(prose).filter(|gap| gap.len() != expected.len()) {
-                    let range = ByteRange::new(start + gap.start as u32, start + gap.end as u32);
-                    let title = if expected.is_empty() {
-                        "和文と英数字の間のスペースを取り除く"
-                    } else {
-                        "和文と英数字の間を半角スペース一つにする"
-                    };
-                    diags.push(Diagnostic {
-                        path: ir.header.path.clone(),
+                diags.push(Diagnostic {
+                    path: ir.header.path.clone(),
+                    range,
+                    severity: Severity::Warning,
+                    code: DiagnosticCode::builtin(SPACE_CODE).unwrap(),
+                    message: title.into(),
+                    suggestion: Some(FixSuggestion {
                         range,
-                        severity: Severity::Warning,
-                        code: DiagnosticCode::builtin(SPACE_CODE).unwrap(),
-                        message: title.into(),
-                        suggestion: Some(FixSuggestion {
-                            range,
-                            replacement: expected.into(),
-                            title: title.into(),
-                            priority: 50,
-                        }),
-                    });
-                }
+                        replacement: expected.into(),
+                        title: title.into(),
+                        priority: 50,
+                    }),
+                });
             }
         }
     }
+    if let Some(model) = context_model {
+        diags.extend(
+            model
+                .find_contextual(source, &context_ranges)
+                .into_iter()
+                .map(|hit| typo_diagnostic(0, hit)),
+        );
+    }
     diags
+}
+
+fn context_prose<'a>(
+    source: &'a str,
+    ranges: impl IntoIterator<Item = &'a ByteRange>,
+) -> impl Iterator<Item = (u32, &'a str)> {
+    ranges.into_iter().filter_map(move |range| {
+        Some((
+            range.start,
+            source.get(range.start as usize..range.end as usize)?,
+        ))
+    })
+}
+
+/// Literal source ranges shared by lint and contextual model training.
+pub fn prose_ranges(ir: &DocumentIr) -> impl Iterator<Item = (LangCode, ByteRange)> + '_ {
+    let projection = &ir.projection;
+    ir.spans
+        .iter()
+        .filter(|span| {
+            !matches!(
+                span.kind,
+                SpanKind::CodeBlock | SpanKind::Frontmatter | SpanKind::RubyReading
+            )
+        })
+        .flat_map(|span| {
+            let first = projection
+                .segments
+                .partition_point(|s| s.proj_end <= span.projected_range.start);
+            projection.segments[first..]
+                .iter()
+                .take_while(|segment| segment.proj_start < span.projected_range.end)
+                .filter_map(move |segment| {
+                    // A literal segment is the exact contiguous part of the original text.
+                    // Placeholders and inline markup form hard context and edit boundaries.
+                    if segment.placeholder_id.is_some()
+                        || segment.proj_end - segment.proj_start
+                            != segment.src_end - segment.src_start
+                    {
+                        return None;
+                    }
+                    let start = segment.src_start
+                        + span
+                            .projected_range
+                            .start
+                            .saturating_sub(segment.proj_start);
+                    let end =
+                        segment.src_end - segment.proj_end.saturating_sub(span.projected_range.end);
+                    Some((span.lang, ByteRange::new(start, end)))
+                })
+        })
 }
