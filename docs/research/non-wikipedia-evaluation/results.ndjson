@@ -1,0 +1,15 @@
+{"method":"native","source":"all","edits":51,"corrected_texts":51,"candidate_covered":null,"correct":0,"warnings":14,"warnings_on_corrected":7,"corrected_flagged":7}
+{"method":"native","source":"angular/angular-ja","edits":7,"corrected_texts":7,"candidate_covered":null,"correct":0,"warnings":0,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"native","source":"domaframework/doma","edits":1,"corrected_texts":1,"candidate_covered":null,"correct":0,"warnings":0,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"native","source":"rust-lang-ja/book-ja","edits":11,"corrected_texts":11,"candidate_covered":null,"correct":0,"warnings":2,"warnings_on_corrected":1,"corrected_flagged":1}
+{"method":"native","source":"zembutsu/docs.docker.jp","edits":32,"corrected_texts":32,"candidate_covered":null,"correct":0,"warnings":12,"warnings_on_corrected":6,"corrected_flagged":6}
+{"method":"context_frequency","source":"all","edits":51,"corrected_texts":51,"candidate_covered":9,"correct":5,"warnings":12,"warnings_on_corrected":3,"corrected_flagged":3}
+{"method":"context_frequency","source":"angular/angular-ja","edits":7,"corrected_texts":7,"candidate_covered":3,"correct":1,"warnings":1,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"context_frequency","source":"domaframework/doma","edits":1,"corrected_texts":1,"candidate_covered":1,"correct":1,"warnings":1,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"context_frequency","source":"rust-lang-ja/book-ja","edits":11,"corrected_texts":11,"candidate_covered":2,"correct":1,"warnings":2,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"context_frequency","source":"zembutsu/docs.docker.jp","edits":32,"corrected_texts":32,"candidate_covered":3,"correct":2,"warnings":8,"warnings_on_corrected":3,"corrected_flagged":3}
+{"method":"native_with_fallback","source":"all","edits":51,"corrected_texts":51,"candidate_covered":9,"correct":1,"warnings":15,"warnings_on_corrected":7,"corrected_flagged":7}
+{"method":"native_with_fallback","source":"angular/angular-ja","edits":7,"corrected_texts":7,"candidate_covered":3,"correct":0,"warnings":0,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"native_with_fallback","source":"domaframework/doma","edits":1,"corrected_texts":1,"candidate_covered":1,"correct":0,"warnings":0,"warnings_on_corrected":0,"corrected_flagged":0}
+{"method":"native_with_fallback","source":"rust-lang-ja/book-ja","edits":11,"corrected_texts":11,"candidate_covered":2,"correct":0,"warnings":2,"warnings_on_corrected":1,"corrected_flagged":1}
+{"method":"native_with_fallback","source":"zembutsu/docs.docker.jp","edits":32,"corrected_texts":32,"candidate_covered":3,"correct":1,"warnings":13,"warnings_on_corrected":6,"corrected_flagged":6}
