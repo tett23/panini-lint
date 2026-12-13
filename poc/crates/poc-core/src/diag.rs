@@ -245,6 +245,7 @@ pub fn explain_builtin(code: &str) -> Option<(&'static str, &'static str)> {
         "P02004" => Some(("JA / Prh", "Surface wording differs from configured prh rule.")),
         "P02005" => Some(("JA / Dependency", "Long modifier dependency distance may obscure subject-predicate link.")),
         "P02006" => Some(("JA / Style", "Low-probability token transition relative to active profile model.")),
+        "P02007" => Some(("JA / Spacing", "Spacing between Japanese characters and ASCII letters or digits differs from the selected policy.")),
         "P03001" => Some(("EN / Article", "Indefinite article a/an disagrees with following head or placeholder.")),
         "P03002" => Some(("EN / Redundancy", "Duplicate consecutive word detected.")),
         "P03003" => Some(("ZH / Script", "Mixed Simplified and Traditional Chinese characters in the same span.")),
@@ -255,6 +256,7 @@ pub fn explain_builtin(code: &str) -> Option<(&'static str, &'static str)> {
         "P04002" => Some(("JBO / Semantics", "Number of sumti arguments exceeds gismu predicate place structure.")),
         "P05101" => Some(("Rules / Prh Match", "起きたこと: 指定された prh 表記ルールに一致する表現が見つかりました / 原因: prh.yml の pattern / 自動展開パターンに本文の語句が一致しています / 対処方法: 置換候補の expected へ統一するか、例外としたい場合は pattern や ignoreRules で除外してください。")),
         "P06009" => Some(("Plugin / ABI", "Plugin returned malformed code, invalid range, or ABI mismatch.")),
+        "P07001" => Some(("Spelling / Statistical", "The selected language model suggests a possible spelling correction.")),
         _ => None,
     }
 }
