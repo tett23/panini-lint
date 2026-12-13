@@ -12,6 +12,7 @@ pub mod plugin;
 pub mod prh;
 pub mod profile;
 pub mod span;
+pub mod typo;
 pub mod unicode_nfc;
 pub mod vm;
 

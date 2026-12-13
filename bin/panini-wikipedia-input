@@ -1,0 +1,94 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat >&2 <<'HELP'
+Usage:
+  panini-wikipedia-input current EXTRACTS.json...
+  panini-wikipedia-input history RECENTCHANGES.json REVIEWED.ndjson REVISIONS.json...
+
+Current input requires Action API TextExtracts and revision IDs.
+For history, each reviewed record has parent, revision, before, and after.
+Give all files for a single wiki. The output goes to standard output as NDJSON.
+HELP
+    exit 2
+}
+
+case "${1-}" in
+    current)
+        shift
+        [ "$#" -ge 1 ] || usage
+        exec jq -cen '
+            def id: type == "number" and . > 0 and . == floor;
+            inputs
+            | .query.pages
+            | if type == "array" then .[] else error("expected formatversion=2 pages") end
+            | select(.ns == 0 and (.extract | type == "string" and test("\\S")))
+            | if (.pageid | id) and (.revisions[0].revid | id)
+              then {page: .pageid, revision: .revisions[0].revid, text: .extract}
+              else error("missing page or revision ID")
+              end
+        ' -- "$@"
+        ;;
+    history)
+        shift
+        [ "$#" -ge 3 ] || usage
+        changes="$1"
+        reviewed="$2"
+        shift 2
+        exec jq -cen --slurpfile changes "$changes" --slurpfile reviewed "$reviewed" '
+            def id: type == "number" and . > 0 and . == floor;
+            def text: type == "string" and test("\\S");
+            def skipped_tag:
+                IN("AWB", "mw-reverted", "mw-undo", "mw-rollback", "mw-manual-revert", "mw-replace");
+
+            (reduce ($changes[].query.recentchanges[]) as $change
+                ({}; .[$change.revid | tostring] = $change)) as $events
+            | (reduce (
+                inputs
+                | .query.pages
+                | if type == "array" then .[] else error("expected formatversion=2 pages") end
+                | select(.ns == 0)
+                | .pageid as $page
+                | .revisions[]?
+                | {page: $page, revision: .revid, parent: .parentid, text: .slots.main.content}
+              ) as $revision ({}; .[$revision.revision | tostring] = $revision)) as $revisions
+            | if ($reviewed | length) == 0 then error("no reviewed edits") else . end
+            | reduce $reviewed[] as $pair ({seen: {}, rows: []};
+                if ($pair.parent | id) and ($pair.revision | id)
+                   and ($pair.before | text) and ($pair.after | text)
+                   and $pair.before != $pair.after
+                then .
+                else error("invalid reviewed record: expected distinct source and target excerpts")
+                end
+                | ($pair.parent | tostring) as $parent_id
+                | ($pair.revision | tostring) as $revision_id
+                | $events[$revision_id] as $event
+                | $revisions[$parent_id] as $parent
+                | $revisions[$revision_id] as $revision
+                | if $parent == null or $revision == null or $event == null
+                     or $revision.parent != $pair.parent or $event.old_revid != $pair.parent
+                     or $revision.page != $parent.page or $revision.page != $event.pageid
+                  then error("mismatched parent or page for revision \($revision_id)")
+                  elif ($event | has("bot")) or any($event.tags[]?; skipped_tag)
+                  then error("bot edit or revert for revision \($revision_id)")
+                  elif ($parent.text | text | not) or ($revision.text | text | not)
+                       or ($parent.text | contains($pair.before) | not)
+                       or ($revision.text | contains($pair.after) | not)
+                  then error("reviewed excerpts do not occur in revision pair \($revision_id)")
+                  elif .seen[$parent_id] or .seen[$revision_id]
+                  then error("reviewed revision IDs must be unique: \($revision_id)")
+                  else .seen[$parent_id] = true | .seen[$revision_id] = true
+                       | .rows += [
+                           {page: $parent.page, revision: $parent.revision, text: $pair.before},
+                           {page: $revision.page, revision: $revision.revision,
+                            parent: $parent.revision, text: $pair.after, classification: "typo",
+                            summary: ($event.comment // ""), tags: ($event.tags // [])}
+                         ]
+                  end
+              )
+            | .rows[]
+        ' -- "$@"
+        ;;
+    *) usage ;;
+esac

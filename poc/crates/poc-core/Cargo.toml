@@ -3,3 +3,6 @@ name = "poc-core"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
+
+[dependencies]
+unicode-segmentation = { version = "=1.13.3", default-features = false }

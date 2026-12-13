@@ -1,5 +1,6 @@
 mod lsp;
 mod pipeline;
+mod typo_data;
 
 use std::env;
 use std::fs;
@@ -12,6 +13,7 @@ use std::thread;
 use std::io::Read;
 use poc_core::diag::{diag_to_json, explain_builtin};
 use poc_core::ir::{DocumentIr, LangCode, PosCategory, SpanKind};
+use poc_core::typo::{JaAlnumSpace, TypoModel, TYPO_CODE};
 use poc_ja::sys_dict::{compile_sudachi_csv_with_matrix, CompiledSystemDict};
 use poc_ja::{JaDictionaryStack, JaModelWeights};
 use poc_jbo::LojbanGrammarProfile;
@@ -37,10 +39,14 @@ fn main() {
 
     let sub = args[1].as_str();
     match sub {
+        "--help" | "-h" => print_usage(),
+        "lint" if args.get(2).is_some_and(|arg| arg == "--help" || arg == "-h") => print_usage(),
         "explain" => cmd_explain(&args[2..]),
         "dict-build" => cmd_dict_build(&args[2..]),
         "lsp" => cmd_lsp(&args[2..]),
         "train" => cmd_train(&args[2..]),
+        "typo-build" => typo_command(typo_data::build_command(&args[2..])),
+        "typo-evaluate" => typo_command(typo_data::evaluate_command(&args[2..])),
         "lint" | "viz" | "mirror" | "deps" => cmd_analyze(sub, &args[2..]),
         _ => {
             eprintln!("Unknown command: {}", sub);
@@ -50,15 +56,26 @@ fn main() {
     }
 }
 
+fn typo_command(result: Result<(), String>) {
+    if let Err(message) = result {
+        eprintln!("{message}");
+        process::exit(2);
+    }
+}
+
 fn print_usage() {
     eprintln!(
         "panini (PoC for panini-lint) usage:\n  \
-        panini lint <FILE...> [--lang ja|en|zh|ko|jbo] [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG] [--grammar PEG_FILE] [--fix] [--in-place|-i] [--jobs N|-j N] [--emit-ir] [--json] [--profile self|neutral|fiction|horror|<id>] [--style-profile TOML|--config TOML] [--emet EMET_FILE] [--disable CODES] [--cache-dir DIR] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV] [--plugin-sha256 NAME=HEX] [--no-notices] [--silence-info]\n  \
+        panini lint <FILE...> [--lang ja|en|zh|ko|jbo] [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG] [--grammar PEG_FILE] [--fix] [--in-place|-i] [--jobs N|-j N] [--emit-ir] [--json] [--profile self|neutral|fiction|horror|<id>] [--style-profile TOML|--config TOML] [--emet EMET_FILE] [--disable CODES] [--cache-dir DIR] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV] [--plugin-sha256 NAME=HEX] [--no-notices] [--silence-info] [--typo-model FILE]... [--ja-alnum-space require|forbid|ignore]\n  \
         panini viz <FILE...> [--lang ...] [--dict DICT_BIN] [--mode brackets|bridi|spans|deps|deps-mermaid|deps-json|mermaid] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--show-selmaho] [--show-bripau] [--hide-elided]\n  \
         panini deps <FILE...|-> [--format text|mermaid|json] [--json] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--lang ...] [--dict DICT_BIN] [--verify-dict] [--jobs N|-j N]\n  \\
         panini mirror <FILE...> [--dict DICT_BIN] [--jobs N|-j N] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV]\n  \
         panini train <FILE...> [--dict DICT_BIN] [--profile self|<id>] [--cache-dir DIR] [--seed N]\n  \
         panini dict-build <SUDACHI_CSV...> <OUTPUT_DICT> [--matrix MATRIX_DEF]\n  \
+        panini typo-build --lang ja|en --date YYYY-MM-DD --current FILE --history FILE --gold FILE --output MODEL [--readings FILE] [--limit N] [--margin N]\n  \
+        panini typo-evaluate <MODEL> <GOLD>\n  \
+        --typo-model <FILE>  Load an offline typo model for its language. Repeat for additional languages.\n  \
+        --ja-alnum-space <MODE>  Require, forbid, or ignore spaces at Japanese-alphanumeric boundaries (default: ignore).\n  \
         panini explain <CODE>\n  \
         panini lsp [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG]"
     );
@@ -559,6 +576,28 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
                 verify_dict = true;
                 i += 1;
             }
+            "--typo-model" if sub == "lint" && i + 1 < rest.len() => {
+                let path = &rest[i + 1];
+                let model = fs::read_to_string(path).map_err(|error| error.to_string())
+                    .and_then(|source| TypoModel::parse(&source))
+                    .unwrap_or_else(|reason| {
+                        eprintln!("Invalid typo model {path}: {reason}");
+                        process::exit(2);
+                    });
+                if cfg.typo_models.iter().any(|existing| existing.language() == model.language()) {
+                    eprintln!("Duplicate typo model language: {}", model.language().as_str());
+                    process::exit(2);
+                }
+                cfg.typo_models.push(Arc::new(model));
+                i += 2;
+            }
+            "--ja-alnum-space" if sub == "lint" && i + 1 < rest.len() => {
+                cfg.ja_alnum_space = JaAlnumSpace::parse(&rest[i + 1]).unwrap_or_else(|| {
+                    eprintln!("--ja-alnum-space expects require, forbid, or ignore");
+                    process::exit(2);
+                });
+                i += 2;
+            }
             "--jobs" | "-j" if i + 1 < rest.len() => {
                 requested_jobs = rest[i + 1].parse::<usize>().ok().filter(|&n| n > 0);
                 i += 2;
@@ -943,6 +982,18 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
 
         if do_fix {
             let report = apply_analysis_fixes(&text, &analysis);
+            for diagnostic in analysis.diagnostics.iter().filter(|d| d.code.as_str() == TYPO_CODE) {
+                let location = analysis.line_index.line_col(&text, diagnostic.range.start);
+                if json_out {
+                    eprintln!("{}", diag_to_json(diagnostic, location.line, location.col_utf8_chars));
+                } else {
+                    eprintln!(
+                        "{}:{}:{}: {} [{}] {}",
+                        diagnostic.path, location.line, location.col_utf8_chars,
+                        diagnostic.severity.as_str(), diagnostic.code.as_str(), diagnostic.message,
+                    );
+                }
+            }
             if in_place {
                 if let InputSource::File(path) = &inputs[idx] {
                     if report.applied_count > 0 {

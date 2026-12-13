@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use poc_core::diag::{apply_fixes, sort_diagnostics, Diagnostic, DiagnosticCode, FixReport, Severity};
 use poc_core::hash::{hex_digest, Sha256};
@@ -17,6 +18,7 @@ use poc_core::profile::{
     EmetAnnotationRule, LintProfile,
 };
 use poc_core::span::{ByteRange, LineIndex};
+use poc_core::typo::{self, JaAlnumSpace, TypoModel};
 use poc_core::vm::UnifiedMatchVm;
 use poc_ja::{
     analyze_japanese, build_default_japanese_vm, JaDictionaryStack, JaMirrorStats, JaModelWeights,
@@ -44,6 +46,8 @@ pub struct AnalysisConfig {
     pub plugin_sha256: BTreeMap<String, String>,
     pub prh_engine: Option<PrhEngine>,
     pub prh_variants: Vec<String>,
+    pub typo_models: Vec<Arc<TypoModel>>,
+    pub ja_alnum_space: JaAlnumSpace,
 }
 
 impl Default for AnalysisConfig {
@@ -65,6 +69,8 @@ impl Default for AnalysisConfig {
             plugin_sha256: BTreeMap::new(),
             prh_engine: None,
             prh_variants: Vec::new(),
+            typo_models: Vec::new(),
+            ja_alnum_space: JaAlnumSpace::Ignore,
         }
     }
 }
@@ -353,6 +359,10 @@ where
     };
 
     diags.extend(analyze_multilingual(&mut parsed.ir));
+    if !cfg.typo_models.is_empty() || cfg.ja_alnum_space != JaAlnumSpace::Ignore {
+        let models: Vec<_> = cfg.typo_models.iter().map(Arc::as_ref).collect();
+        diags.extend(typo::diagnostics(input, &parsed.ir, &models, cfg.ja_alnum_space));
+    }
 
     let (bridi_frames, jbo_diags) = analyze_lojban(&mut parsed.ir, cfg.jbo_profile);
     diags.extend(jbo_diags);

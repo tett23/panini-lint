@@ -30,3 +30,72 @@ CI の `adr` ジョブでは adr-guard v0.14.0 を使う（[ADR 0001](adr/0001-u
 | macOS (Apple Silicon) | `aarch64-apple-darwin` | - |
 | WebAssembly (ブラウザおよび単体組み込み) | `wasm32-unknown-unknown` | `no_std` と `alloc` のみで動作 |
 | WebAssembly (WASI) | `wasm32-wasip1`、`wasm32-wasip2` | 旧 `wasm32-unknown-wasi` 相当 |
+
+## 誤字候補のオフラインモデル
+
+PoC の lint は、日本語と英語の本文に対して対応する誤字モデルを明示した場合に候補を提示する。
+この振る舞いは [ADR 0002](adr/0002-wikipedia-typo-models.md) で定める。
+
+```text
+panini lint <FILE...> [--typo-model <FILE>]... [--ja-alnum-space require|forbid|ignore]
+```
+
+`--typo-model` はローカルファイルを読み込む。
+別の言語のモデルを読み込むときはオプションを繰り返す。
+同じ言語を二重に指定した場合やモデルの形式が無効な場合はエラーになる。
+診断 `P07001` には原稿上の範囲と候補を表示する。
+統計モデルによる候補は確認用であり、`--fix` では原稿を編集せず、診断を標準エラー出力に送る。
+
+`--ja-alnum-space` は日本語本文の和文と ASCII 英数字が接する境界を検査する。
+`require` は ASCII スペースを一つ要求し、`forbid` はそのスペースを除くように求める。
+既定の `ignore` はその境界の検査を省く。
+スペースの診断は `P02007` で、この設定は誤字モデルの指定から独立している。
+組版上の和欧文間のアキは出力側で設定する。
+
+### モデルの生成と評価
+
+`panini typo-build` は現行記事のテキストと人手で選別した親子リビジョンのテキストを使い、言語別のモデルをオフラインで作る。
+モデルの生成にはネイティブ版を使う。生成したモデルは WASI 版の lint でも読める。
+評価データも生成時に渡し、学習データと記事 ID や文が重複する入力を検査する。
+`--readings` で与える日本語の読みは、表記と読みをタブで区切った TSV である。
+入力のハッシュと出典の日付は、モデルと同時に出力する `<MODEL>.manifest.json` で確認できる。
+`--limit` は検査位置ごとの訂正候補の上限で、1〜1024 を指定でき、既定値は 8 である。
+`--margin` は警告に必要なスコア差を表す正の整数で、既定値は 64 である。
+
+```sh
+panini typo-build --lang en --date 2026-12-01 --current current.ndjson \
+  --history history.ndjson --gold gold.ndjson --output en.model
+panini typo-evaluate en.model gold.ndjson
+panini lint --lang en --typo-model en.model manuscript.md
+```
+
+各入力は、JSON オブジェクトを一行に一つずつ書いた NDJSON である。
+
+| 入力 | フィールド |
+| --- | --- |
+| 現行記事 | 数値の `page` と `revision`、本文の `text`。 |
+| 編集履歴 | 親子それぞれの `page`、`revision`、`text`。子は `parent` に親のリビジョン ID を持ち、確認済みの誤字の修正は `classification` を `typo` とする。編集要約は `summary`、タグは `tags` に入れる。 |
+| 評価データ | `page`、`text`、訂正箇所を並べた `corrections`。各訂正は入力の UTF-8 バイト位置 `start` と `end`、および `replacement` を持つ。正しい原稿の `corrections` は空配列にする。 |
+
+`panini typo-evaluate` は、編集距離、文脈統計、文脈統計と混同表を使う三方式を評価する。
+評価にはモデルと、そのマニフェストにハッシュを記録した評価データを渡す。
+候補を同じ位置で比較する評価に加え、誤り位置を伏せて原稿全体を検査し、訂正の成否と誤警告を数える。
+比較のため、現行本文と評価本文の言語・出典の版、対象の原稿の種類、学習済みの取り違えかどうかを記録する。
+
+### Wikipedia の応答から入力を用意する
+
+少量のデータでは、Wikimedia Action API の応答をファイルに保存し、`bin/panini-wikipedia-input` と `jq` で変換できる。
+現行記事には `formatversion=2`、`prop=extracts|revisions`、`exintro=1`、`explaintext=1`、`rvprop=ids` を使う。
+履歴の取得には `formatversion=2`、`prop=revisions`、`rvprop=ids|content`、`rvslots=main` と親子の `revids` を使う。
+同じ言語版で `list=recentchanges`、`rcnamespace=0`、`rctype=edit`、`rcprop=title|ids|comment|flags|timestamp|tags` を指定した応答も保存しておく。
+
+```sh
+bin/panini-wikipedia-input current extracts-01.json extracts-02.json > current.ndjson
+bin/panini-wikipedia-input history changes.json reviewed.ndjson revisions.json > history.ndjson
+```
+
+`reviewed.ndjson` の一行は、数値の `parent` と `revision`、および人手で確認した誤字の前後のテキスト `before` と `after` を持つ。
+同じリビジョン ID は選別済みの入力全体で一度だけ使う。
+変換は親子関係と記事 ID を検証し、前後の抜粋が実際のリビジョン本文に含まれることを確かめる。
+抽出したテキストを配布する場合は元リビジョンのリンクを保持し、各データのライセンス表示を確認する。
+取得例、データの選別の限界、過去の試行結果は[小規模検証](research/wikipedia-typo-detection-pilot.md)を参照。

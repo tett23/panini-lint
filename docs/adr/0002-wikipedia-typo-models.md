@@ -1,6 +1,6 @@
 # ADR 0002: Wikipedia 由来の言語別モデルで誤字候補を提示する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
