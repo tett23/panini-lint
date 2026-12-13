@@ -1,7 +1,6 @@
 # 仕様
 
-採択されたADRはまだない。
-仕様は、ADRを採択するごとにここに書く。
+CI の `adr` ジョブでは adr-guard v0.14.0 を使う（[ADR 0001](adr/0001-update-adr-guard-to-v0.14.0.md)）。
 構想は [idea.md](idea.md) を参照。
 
 ## 設計要件
