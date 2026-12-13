@@ -1,6 +1,6 @@
 # ADR 0004: 訂正履歴と修正済み文の頻度で日本語の誤字候補を採点する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
