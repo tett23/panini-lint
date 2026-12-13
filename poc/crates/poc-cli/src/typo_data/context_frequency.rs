@@ -38,6 +38,26 @@ fn covered_by(ranges: &[ByteRange], matched: std::ops::Range<usize>) -> bool {
         .any(|range| range.start as usize <= matched.start && matched.end <= range.end as usize)
 }
 
+fn is_training_character(ch: char) -> bool {
+    // Unicode 17.0 Han, Hiragana, and Katakana, plus the punctuation in train-patterns.rb.
+    matches!(
+        ch,
+        '\u{2e80}'..='\u{2e99}' | '\u{2e9b}'..='\u{2ef3}' | '\u{2f00}'..='\u{2fd5}'
+        | '、' | '。' | '々' | '〇' | '「' | '」' | '\u{3021}'..='\u{3029}'
+        | '\u{3038}'..='\u{303b}' | '\u{3041}'..='\u{3096}' | '\u{309d}'..='\u{309f}'
+        | '\u{30a1}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' | '\u{32d0}'..='\u{32fe}'
+        | '\u{3300}'..='\u{3357}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{fa6d}' | '\u{fa70}'..='\u{fad9}' | '！' | '？'
+        | '\u{ff66}'..='\u{ff6f}' | '\u{ff71}'..='\u{ff9d}' | '\u{16fe2}'..='\u{16fe3}'
+        | '\u{16ff0}'..='\u{16ff6}' | '\u{1aff0}'..='\u{1aff3}' | '\u{1aff5}'..='\u{1affb}'
+        | '\u{1affd}'..='\u{1affe}' | '\u{1b000}'..='\u{1b122}' | '\u{1b132}'
+        | '\u{1b150}'..='\u{1b152}' | '\u{1b155}' | '\u{1b164}'..='\u{1b167}' | '\u{1f200}'
+        | '\u{20000}'..='\u{2a6df}' | '\u{2a700}'..='\u{2b81d}' | '\u{2b820}'..='\u{2cead}'
+        | '\u{2ceb0}'..='\u{2ebe0}' | '\u{2ebf0}'..='\u{2ee5d}' | '\u{2f800}'..='\u{2fa1d}'
+        | '\u{30000}'..='\u{3134a}' | '\u{31350}'..='\u{33479}'
+    )
+}
+
 fn rules_for(before: &str, after: &str, mut visit: impl FnMut(Rule, usize)) {
     let before_text = ContextText::new(before);
     let after_text = ContextText::new(after);
@@ -59,8 +79,8 @@ fn rules_for(before: &str, after: &str, mut visit: impl FnMut(Rule, usize)) {
     let original = before_text.slice(first, before_end);
     let replacement = after_text.slice(first, after_end);
     if original == replacement
-        || ((original.contains(' ') || replacement.contains(' '))
-            && typo::only_ja_alnum_spacing_changed(before, after))
+        || !original.chars().all(is_training_character)
+        || !replacement.chars().all(is_training_character)
     {
         return;
     }
@@ -74,25 +94,21 @@ fn rules_for(before: &str, after: &str, mut visit: impl FnMut(Rule, usize)) {
         let from = first - left;
         let before_to = before_end + right;
         let after_to = after_end + right;
-        if !covered_by(&before_ranges, before_text.original_range(from, before_to))
+        let prefix = before_text.slice(from, first);
+        let suffix = before_text.slice(before_end, before_to);
+        if !prefix.chars().all(is_training_character)
+            || !suffix.chars().all(is_training_character)
+            || !covered_by(&before_ranges, before_text.original_range(from, before_to))
             || !covered_by(&after_ranges, after_text.original_range(from, after_to))
-            || before_text
-                .slice(from, before_to)
-                .chars()
-                .any(char::is_control)
-            || after_text
-                .slice(from, after_to)
-                .chars()
-                .any(char::is_control)
         {
             continue;
         }
         visit(
             Rule {
-                left: before_text.slice(from, first).into(),
+                left: prefix.into(),
                 original: original.into(),
                 replacement: replacement.into(),
-                right: before_text.slice(before_end, before_to).into(),
+                right: suffix.into(),
             },
             left + right,
         );

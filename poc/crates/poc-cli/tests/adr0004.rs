@@ -150,6 +150,45 @@ fn adr0004_i1_requires_distinct_articles_and_short_edits() {
 }
 
 #[test]
+fn adr0004_i1_limits_training_edits_and_context_to_japanese_characters() {
+    let fixture = Fixture::new();
+    fixture.history(&[
+        (1, "歴史A記録", "歴史乙記録"),
+        (2, "歴史A記録", "歴史乙記録"),
+        (3, "歴史甲記録", "歴史B記録"),
+        (4, "歴史甲記録", "歴史B記録"),
+        (5, "C歴甲記録8", "C歴乙記録8"),
+        (6, "C歴甲記録8", "C歴乙記録8"),
+        (7, "歴史𠮷・ｶ表", "歴史吉・ｶ表"),
+        (8, "歴史𠮷・ｶ表", "歴史吉・ｶ表"),
+    ]);
+    fixture.build();
+    let model = fs::read_to_string(fixture.0.join("ja.model")).unwrap();
+    let rows: Vec<_> = model.lines().skip(1).collect();
+    for row in &rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        assert!(
+            fields[1..5]
+                .iter()
+                .all(|field| field.chars().all(|ch| !ch.is_ascii())),
+            "unexpected training rule: {row}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("rule\t歴\t甲\t乙\t記録\t"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("rule\t歴史\t𠮷\t吉\t・ｶ\t"))
+    );
+
+    fixture.model("ja", 8, 1, "rule\tC歴\t甲\t乙\t記録8\t900\n");
+    fixture.write("legacy.txt", "C歴甲記録8");
+    assert_eq!(fixture.warnings("legacy.txt").len(), 1);
+}
+
+#[test]
 fn adr0004_i2_requires_score_gaps_after_deduplication() {
     let fixture = Fixture::new();
     fixture.write("text.txt", "歴史順序甲記録表。");

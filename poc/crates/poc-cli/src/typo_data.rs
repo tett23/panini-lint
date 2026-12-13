@@ -630,7 +630,7 @@ pub fn build_command(args: &[String]) -> Result<(), String> {
         validate_training(None, &history_rows, &gold_rows)?;
         let (source, rules, pairs) = context_frequency::model_source(&history_rows, limit, margin)?;
         manifest["format"] = json!(2);
-        manifest["extractor"] = json!("reviewed-parent-pairs-context-frequency-v1");
+        manifest["extractor"] = json!("reviewed-parent-pairs-context-frequency-v2");
         manifest["boundaries"] = json!(typo::CONTEXT_BOUNDARIES);
         manifest["history_origin"] = json!(
             metadata

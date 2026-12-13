@@ -79,6 +79,7 @@ panini lint --lang en --typo-model en.model manuscript.md
 ```
 
 `--mode context-frequency` は、日本語の親子リビジョンから形式 v2 のモデルを作る。
+規則の元表記、置換文字列、左右の文脈には、Unicode の Han、Hiragana、Katakana の文字と `ー。、！？「」・` を使う。
 `--margin` は必須で、スコア差を 1/1024 単位の整数で指定する。
 `--current` または `--readings` をこの方式に渡すと入力エラーになる。
 `--history-metadata` を使う場合は、学習データの出典 `source`、ライセンス `license`、データの版 `version` をそれぞれ文字列とする JSON オブジェクトを渡す。
