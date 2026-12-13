@@ -51,4 +51,4 @@ LC_ALL=C exec awk -F "$(printf '\037')" '
         if (malformed) exit 1
         if (violated) exit 2
     }
-' "$1"
+' < "$1"
