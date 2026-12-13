@@ -1,6 +1,6 @@
 # ADR 0005: CI と lint に時間予算を設ける
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
