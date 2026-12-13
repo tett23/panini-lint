@@ -9,6 +9,7 @@ name = "panini"
 path = "src/main.rs"
 
 [dependencies]
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 poc-core = { path = "../poc-core" }
 poc-markup = { path = "../poc-markup" }
 poc-ja = { path = "../poc-ja" }

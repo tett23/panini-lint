@@ -1,3 +1,4 @@
+mod ja_usage_config;
 mod lsp;
 mod pipeline;
 

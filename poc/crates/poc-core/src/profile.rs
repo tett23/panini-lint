@@ -48,10 +48,14 @@ impl ProfileRulePolicy {
                 return Some(*ov);
             }
         }
-        if self.disable.iter().any(|pat| code_matches(pat, code)) {
+        if self.disables(code) {
             return Some(SeverityOverride::Off);
         }
         None
+    }
+
+    fn disables(&self, code: &str) -> bool {
+        self.disable.iter().any(|pat| code_matches(pat, code))
     }
 }
 
@@ -175,6 +179,17 @@ pub fn filter_diagnostics_with_profile(
     profile: &LintProfile,
     emet_rules: &[EmetAnnotationRule],
 ) -> Vec<Diagnostic> {
+    filter_diagnostics_with_disable_priority(ir, diags, profile, emet_rules, |_| false)
+}
+
+/// For selected diagnostics, explicit disables take priority over severity overrides.
+pub fn filter_diagnostics_with_disable_priority(
+    ir: &DocumentIr,
+    diags: Vec<Diagnostic>,
+    profile: &LintProfile,
+    emet_rules: &[EmetAnnotationRule],
+    prefer_disable: impl Fn(&str) -> bool,
+) -> Vec<Diagnostic> {
     let mut out = Vec::with_capacity(diags.len());
     for mut diag in diags {
         // Keep structural/system errors (`P01xxx`, `P06xxx`) active unless explicitly matched.
@@ -199,9 +214,12 @@ pub fn filter_diagnostics_with_profile(
         }
 
         let code = diag.code.as_str();
+        let disable_has_priority = prefer_disable(code);
+        let mut disabled = disable_has_priority && profile.base.disables(code);
         let mut decision = profile.base.override_for(code);
         for reg_name in &active_regs {
             if let Some(pol) = profile.register_policy(reg_name) {
+                disabled |= disable_has_priority && pol.disables(code);
                 if let Some(ov) = pol.override_for(code) {
                     decision = Some(ov);
                 }
@@ -211,11 +229,15 @@ pub fn filter_diagnostics_with_profile(
                     || *reg_name == er.command_name
                     || *reg_name == format!("cmd:{}", er.command_name);
                 if matches_reg && er.disable.iter().any(|p| code_matches(p, code)) {
+                    disabled = true;
                     decision = Some(SeverityOverride::Off);
                 }
             }
         }
 
+        if disable_has_priority && disabled {
+            continue;
+        }
         match decision {
             Some(SeverityOverride::Off) => continue,
             Some(SeverityOverride::Set(sev)) => diag.severity = sev,
@@ -525,6 +547,15 @@ fn extract_emet_decl_name(decl: &str) -> Option<(String, bool)> {
 
 /// Parse a `panini.toml` profile table into `LintProfile`, resolving `extends` inheritance cleanly.
 pub fn parse_panini_toml(toml: &str, profile_name: &str) -> Result<LintProfile, String> {
+    parse_panini_toml_with_disable_aliases(toml, profile_name, &[])
+}
+
+/// Apply aliases only to settings written by the user, leaving defaults independent.
+pub fn parse_panini_toml_with_disable_aliases(
+    toml: &str,
+    profile_name: &str,
+    aliases: &[(&str, &str)],
+) -> Result<LintProfile, String> {
     let mut tables: Vec<(String, String, ProfileRulePolicy)> = Vec::new();
     let mut cur_profile: Option<String> = None;
     let mut cur_reg: Option<String> = None;
@@ -589,7 +620,13 @@ pub fn parse_panini_toml(toml: &str, profile_name: &str) -> Result<LintProfile, 
                 cur_extends = Some(val.trim_matches('"').to_string());
             }
             "disable" => {
-                cur_policy.disable.extend(split_emet_list_values(val));
+                let values = split_emet_list_values(val);
+                for (from, to) in aliases {
+                    if values.iter().any(|value| value == from) {
+                        cur_policy.disable.push(to.to_string());
+                    }
+                }
+                cur_policy.disable.extend(values);
             }
             "info" => {
                 for code in split_emet_list_values(val) {

@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+pub mod ja_usage;
 pub mod sys_dict;
 
 use alloc::collections::BTreeMap;
@@ -90,6 +91,12 @@ impl JaDictionaryStack {
             add("である", PosCategory::AuxiliaryVerb, "助動詞", "である", "終止形", -5800),
             add("です", PosCategory::AuxiliaryVerb, "助動詞", "です", "終止形", -5620),
             add("ます", PosCategory::AuxiliaryVerb, "助動詞", "ます", "終止形", -5620),
+            add("れ", PosCategory::AuxiliaryVerb, "助動詞", "れる", "連用形", -6200),
+            add("させ", PosCategory::AuxiliaryVerb, "助動詞", "させる", "連用形", -6200),
+            add("ませ", PosCategory::AuxiliaryVerb, "助動詞", "ます", "未然形", -6200),
+            add("まし", PosCategory::AuxiliaryVerb, "助動詞", "ます", "連用形", -6200),
+            add("でし", PosCategory::AuxiliaryVerb, "助動詞", "です", "連用形", -6200),
+            add("ん", PosCategory::AuxiliaryVerb, "助動詞", "ぬ", "終止形", -6800),
             add("られる", PosCategory::AuxiliaryVerb, "助動詞", "られる", "終止形", -6000),
             add("れる", PosCategory::AuxiliaryVerb, "助動詞", "れる", "終止形", -6100),
             add("させる", PosCategory::AuxiliaryVerb, "助動詞", "させる", "終止形", -6200),
@@ -129,6 +136,10 @@ impl JaDictionaryStack {
             add("真似事", PosCategory::NounGeneral, "名詞-普通名詞-一般", "真似事", "*", -7861),
             add("東京", PosCategory::NounProper, "名詞-固有名詞-地名", "東京", "*", -2816),
             add("述べる", PosCategory::Verb, "動詞-一段", "述べる", "終止形", -6800),
+            add("食べ", PosCategory::Verb, "動詞-一段", "食べる", "連用形", -7100),
+            add("食べれ", PosCategory::Verb, "動詞-一段-ら抜き候補", "食べれる", "連用形", -9100),
+            add("来", PosCategory::Verb, "動詞-カ変", "来る", "未然形", -7300),
+            add("見", PosCategory::Verb, "動詞-一段", "見る", "連用形", -7600),
             add("見る", PosCategory::Verb, "動詞-一段", "見る", "終止形", -6200),
             add("見れる", PosCategory::Verb, "動詞-一段-ら抜き候補", "見れる", "終止形", -9108),
             add("食べれる", PosCategory::Verb, "動詞-一段-ら抜き候補", "食べれる", "終止形", -9200),
@@ -191,6 +202,25 @@ impl JaDictionaryStack {
             user: Vec::new(),
             vocab_lock: Vec::new(),
         }
+    }
+
+    fn best_verb_form<'a>(
+        &'a self,
+        surface: &'a str,
+        accepts: impl Fn(&str) -> bool,
+    ) -> Option<&'a str> {
+        if let Some(compiled) = &self.compiled_system {
+            let mut hits = Vec::new();
+            compiled.lookup_prefixes(surface, &mut hits);
+            return hits.into_iter()
+                .filter(|e| e.surface == surface && e.pos == PosCategory::Verb && accepts(e.conj_form))
+                .max_by_key(|e| e.score_milli)
+                .map(|e| e.lemma);
+        }
+        self.system.iter()
+            .filter(|e| e.surface == surface && e.pos == PosCategory::Verb && accepts(&e.conj_form))
+            .max_by_key(|e| e.unigram_milli)
+            .map(|e| e.lemma.as_str())
     }
 
     pub fn add_vocab_lock(&mut self, word: &str) {

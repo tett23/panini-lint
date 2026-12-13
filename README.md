@@ -7,9 +7,60 @@ textlint の再実装ではなく、文法による構文解析と、統計に�
 
 ## 状態
 
-構想の段階で、実装はまだない。
+校正とプラグインの試作を `poc/` に置いている。
 これまでの検討は [docs/idea.md](docs/idea.md) にまとめてある。
 設計判断は `docs/adr/` にADRとして記録し、仕様は [docs/specifications.md](docs/specifications.md) に書く。
+
+## 日本語の語法と文体を検査する
+
+PoC の CLI で、さ入れ、ら抜き、常体と敬体の混在、一般的でない送り仮名を検査できる。
+原稿と同じディレクトリか親ディレクトリの `panini.toml` に、検査したい規則の設定を書く。
+
+```toml
+[plugins.ja-usage]
+enabled = true
+
+[plugins.ja-usage.sa-ire]
+severity = "warning"
+
+[plugins.ja-usage.ra-nuki]
+allow = ["見れる"]
+
+[plugins.ja-usage.style-mix]
+mode = "polite"
+
+[plugins.ja-usage.okurigana]
+accept-official-variants = false
+allow = ["終る"]
+```
+
+この例では地の文を検査し、「見れる」と「終る」を許容する。
+会話や引用も検査するときは、対象の規則で `scopes = ["paragraph", "dialogue", "quote"]` を指定する。
+規則ごとの設定と診断コードは [仕様](docs/specifications.md#日本語の語法と文体の検査) を参照。
+
+リポジトリのルートで、原稿のパスを指定して実行する。
+
+```sh
+cargo run --manifest-path poc/Cargo.toml -p poc-cli -- lint manuscript.md
+```
+
+### 独自の WASI プラグインを書く
+
+[最小のプラグイン例](poc/examples/first-todo-wasi.rs) は、標準入力から解析済みの文書の JSONL を読み、最初の `TODO` トークンに診断を1件返す。
+プラグインは診断コードの末尾 `todo` と原稿上の UTF-8 バイト範囲を返す。
+panini は範囲を検証し、指定されたプラグイン名を診断コードの先頭に付ける。
+
+`wasm32-wasip1` の Rust ターゲットと、`PATH` 上の `wasmtime` を用意する。
+リポジトリのルートで次を実行すると、`editorial/todo` が1件出る。
+
+```sh
+example_dir=$(mktemp -d)
+rustc --edition=2024 --target wasm32-wasip1 poc/examples/first-todo-wasi.rs -o "$example_dir/first-todo.wasm"
+printf 'TODO\n' > "$example_dir/manuscript.txt"
+cargo run --manifest-path poc/Cargo.toml -p poc-cli --bin panini -- \
+  lint "$example_dir/manuscript.txt" --lang en --json \
+  --wasi-plugin "editorial=$example_dir/first-todo.wasm"
+```
 
 ## 開発
 

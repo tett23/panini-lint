@@ -13,11 +13,12 @@ use poc_core::plugin::{
 };
 use poc_core::prh::{PrhEngine, PrhEvalOptions, PrhLoadError};
 use poc_core::profile::{
-    filter_diagnostics_with_profile, parse_emet_annotations, parse_panini_toml,
+    filter_diagnostics_with_disable_priority, parse_emet_annotations, parse_panini_toml_with_disable_aliases,
     EmetAnnotationRule, LintProfile,
 };
 use poc_core::span::{ByteRange, LineIndex};
 use poc_core::vm::UnifiedMatchVm;
+use poc_ja::ja_usage::{self, Settings as JaUsageSettings};
 use poc_ja::{
     analyze_japanese, build_default_japanese_vm, JaDictionaryStack, JaMirrorStats, JaModelWeights,
 };
@@ -73,8 +74,30 @@ fn normalize_fs_path(path: &str) -> Option<PathBuf> {
     if path.starts_with('<') {
         return None;
     }
-    let trimmed = path.strip_prefix("file://").unwrap_or(path);
-    Some(PathBuf::from(trimmed))
+    let Some(uri_path) = path.strip_prefix("file://") else {
+        return (!path.contains("://")).then(|| PathBuf::from(path));
+    };
+    let uri_path = uri_path.strip_prefix("localhost").filter(|p| p.starts_with('/'))
+        .unwrap_or(uri_path);
+    if !uri_path.starts_with('/') {
+        return None;
+    }
+    let mut decoded = Vec::with_capacity(uri_path.len());
+    let mut bytes = uri_path.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let high = (bytes.next()? as char).to_digit(16)?;
+            let low = (bytes.next()? as char).to_digit(16)?;
+            decoded.push(((high << 4) | low) as u8);
+        } else {
+            decoded.push(byte);
+        }
+    }
+    let path = String::from_utf8(decoded).ok()?;
+    // A local Windows file URI puts a slash in front of the drive letter.
+    #[cfg(windows)]
+    let path = if path.as_bytes().get(2) == Some(&b':') { &path[1..] } else { &path };
+    Some(PathBuf::from(path))
 }
 
 fn collect_emet_rules(
@@ -158,32 +181,48 @@ fn find_panini_toml(doc_path: &str, explicit: Option<&PathBuf>) -> Option<PathBu
     None
 }
 
+const JA_USAGE_DISABLE_ALIASES: &[(&str, &str)] = &[
+    ("P02002", "ja-usage/ra-nuki"),
+    ("P02003", "ja-usage/sa-ire"),
+];
+
 fn resolve_lint_profile(
     doc_path: &str,
     cfg: &AnalysisConfig,
     emet_rules: &[EmetAnnotationRule],
-) -> (LintProfile, Vec<Diagnostic>) {
+) -> (LintProfile, Option<JaUsageSettings>, Vec<Diagnostic>) {
     let mut diags = Vec::new();
+    let mut ja_usage = None;
     let mut profile = if let Some(toml_path) = find_panini_toml(doc_path, cfg.style_profile_path.as_ref())
     {
         match fs::read_to_string(&toml_path) {
-            Ok(toml_src) => match parse_panini_toml(&toml_src, &cfg.profile_name) {
-                Ok(p) => p,
-                Err(e) => {
-                    diags.push(Diagnostic {
-                        path: doc_path.to_string(),
-                        range: ByteRange::new(0, 0),
-                        severity: Severity::Error,
-                        code: DiagnosticCode::builtin("P06009").unwrap(),
-                        message: format!(
-                            "起きたこと: 設定ファイル `{}` の解析に失敗しました / 原因: {} / 対処方法: panini.toml の書式とプロファイル名 `{}` を確認してください",
-                            toml_path.display(),
-                            e,
-                            cfg.profile_name
-                        ),
-                        suggestion: None,
-                    });
-                    LintProfile::builtin(&cfg.profile_name)
+            Ok(toml_src) => {
+                match crate::ja_usage_config::read_settings(&toml_src, &toml_path, doc_path) {
+                    Ok(settings) => ja_usage = settings,
+                    Err(diagnostic) => diags.push(diagnostic),
+                }
+                match parse_panini_toml_with_disable_aliases(
+                    &toml_src,
+                    &cfg.profile_name,
+                    JA_USAGE_DISABLE_ALIASES,
+                ) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        diags.push(Diagnostic {
+                            path: doc_path.to_string(),
+                            range: ByteRange::new(0, 0),
+                            severity: Severity::Error,
+                            code: DiagnosticCode::builtin("P06009").unwrap(),
+                            message: format!(
+                                "起きたこと: 設定ファイル `{}` の解析に失敗しました / 原因: {} / 対処方法: panini.toml の書式とプロファイル名 `{}` を確認してください",
+                                toml_path.display(),
+                                e,
+                                cfg.profile_name
+                            ),
+                            suggestion: None,
+                        });
+                        LintProfile::builtin(&cfg.profile_name)
+                    }
                 }
             },
             Err(e) => {
@@ -211,8 +250,15 @@ fn resolve_lint_profile(
             profile.base.disable.push(code.clone());
         }
     }
+    for (legacy, alias) in JA_USAGE_DISABLE_ALIASES {
+        if profile.base.disable.iter().any(|code| code == legacy)
+            && !profile.base.disable.iter().any(|code| code == alias)
+        {
+            profile.base.disable.push((*alias).to_string());
+        }
+    }
     profile.merge_emet_rules(emet_rules);
-    (profile, diags)
+    (profile, ja_usage, diags)
 }
 
 fn build_spec_ir(text: &str, lang: LangCode, variants: &[String]) -> DocumentIr {
@@ -314,7 +360,7 @@ where
     F: Fn() -> Result<&'a JaDictionaryStack, String>,
 {
     let (emet_rules, emet_diags) = collect_emet_rules(path, input, format, &cfg.emet_paths);
-    let (lint_profile, profile_diags) = resolve_lint_profile(path, cfg, &emet_rules);
+    let (lint_profile, ja_usage, profile_diags) = resolve_lint_profile(path, cfg, &emet_rules);
 
     let mut parsed = parse_document_with_emet(
         path,
@@ -332,8 +378,8 @@ where
         s.lang == LangCode::Ja && !matches!(s.kind, SpanKind::CodeBlock | SpanKind::Frontmatter)
     });
 
-    let ja_stats = if has_ja {
-        let dict = get_dict()?;
+    let dictionary = if has_ja { Some(get_dict()?) } else { None };
+    let ja_stats = if let Some(dict) = dictionary {
         let (stats, ja_extra) = analyze_japanese(&mut parsed.ir, dict, model);
         diags.extend(ja_extra);
         stats
@@ -359,6 +405,12 @@ where
 
     let vm: UnifiedMatchVm = build_default_japanese_vm(cfg.suppress_dialogue_normative);
     let mut vm_diags = vm.evaluate(&parsed.ir);
+    if let Some(settings) = ja_usage {
+        vm_diags.retain(|d| !matches!(d.code.as_str(), "P02002" | "P02003"));
+        if let Some(dictionary) = dictionary {
+            diags.extend(ja_usage::check(&parsed.ir, &settings, dictionary));
+        }
+    }
     if let Some(prh) = &cfg.prh_engine {
         // Explicit `prh.yml` (`--rules`) supersedes built-in placeholder `P02004` demo rules.
         vm_diags.retain(|d| d.code.as_str() != "P02004");
@@ -507,7 +559,9 @@ where
         }
     }
 
-    diags = filter_diagnostics_with_profile(&parsed.ir, diags, &lint_profile, &emet_rules);
+    diags = filter_diagnostics_with_disable_priority(
+        &parsed.ir, diags, &lint_profile, &emet_rules, |code| code.starts_with("ja-usage/"),
+    );
     diags.retain(|d| d.severity.is_publishable(cfg.silence_notices, cfg.silence_info));
     sort_diagnostics(&mut diags);
 
