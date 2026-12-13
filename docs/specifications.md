@@ -34,7 +34,8 @@ CI の `adr` ジョブでは adr-guard v0.14.0 を使う（[ADR 0001](adr/0001-u
 ## 誤字候補のオフラインモデル
 
 PoC の lint は、日本語と英語の本文に対して対応する誤字モデルを明示した場合に候補を提示する。
-この振る舞いは [ADR 0002](adr/0002-wikipedia-typo-models.md) で定める。
+モデル指定時の共通の振る舞いは [ADR 0002](adr/0002-wikipedia-typo-models.md) で定める。
+日本語の文脈頻度モデルは [ADR 0004](adr/0004-context-frequency-typo-model.md) で定める。
 
 ```text
 panini lint <FILE...> [--typo-model <FILE>]... [--ja-alnum-space require|forbid|ignore]
@@ -46,6 +47,14 @@ panini lint <FILE...> [--typo-model <FILE>]... [--ja-alnum-space require|forbid|
 診断 `P07001` には原稿上の範囲と候補を表示する。
 統計モデルによる候補は確認用であり、`--fix` では原稿を編集せず、診断を標準エラー出力に送る。
 
+日本語には形式 v1 と v2 のいずれかを指定できる。
+形式 v2 は、異なる2記事以上で観測した文脈つきの訂正を使う。
+元表記と置換文字列はそれぞれ3書記素までで、挿入と削除も扱う。
+同じ原稿範囲を置き換える候補の最高点が、原文維持の0点と次点をしきい値以上上回ると警告する。
+候補が一つの場合は、原文維持との差だけで判定する。
+挿入の警告範囲は元原稿の書記素境界に置く空範囲である。
+英語には形式 v1 を指定できる。
+
 `--ja-alnum-space` は日本語本文の和文と ASCII 英数字が接する境界を検査する。
 `require` は ASCII スペースを一つ要求し、`forbid` はそのスペースを除くように求める。
 既定の `ignore` はその境界の検査を省く。
@@ -54,13 +63,13 @@ panini lint <FILE...> [--typo-model <FILE>]... [--ja-alnum-space require|forbid|
 
 ### モデルの生成と評価
 
-`panini typo-build` は現行記事のテキストと人手で選別した親子リビジョンのテキストを使い、言語別のモデルをオフラインで作る。
+`panini typo-build` は現行記事のテキストと人手で選別した親子リビジョンのテキストを使い、言語別の形式 v1 のモデルをオフラインで作る。
 モデルの生成にはネイティブ版を使う。生成したモデルは WASI 版の lint でも読める。
 評価データも生成時に渡し、学習データと記事 ID や文が重複する入力を検査する。
 `--readings` で与える日本語の読みは、表記と読みをタブで区切った TSV である。
 入力のハッシュと出典の日付は、モデルと同時に出力する `<MODEL>.manifest.json` で確認できる。
 `--limit` は検査位置ごとの訂正候補の上限で、1〜1024 を指定でき、既定値は 8 である。
-`--margin` は警告に必要なスコア差を表す正の整数で、既定値は 64 である。
+`--margin` は警告に必要なスコア差を表す正の整数で、v1 の既定値は 64 である。
 
 ```sh
 panini typo-build --lang en --date 2026-12-01 --current current.ndjson \
@@ -69,7 +78,21 @@ panini typo-evaluate en.model gold.ndjson
 panini lint --lang en --typo-model en.model manuscript.md
 ```
 
-各入力は、JSON オブジェクトを一行に一つずつ書いた NDJSON である。
+`--mode context-frequency` は、日本語の親子リビジョンから形式 v2 のモデルを作る。
+規則の元表記、置換文字列、左右の文脈には、Unicode の Han、Hiragana、Katakana の文字と `ー。、！？「」・` を使う。
+`--margin` は必須で、スコア差を 1/1024 単位の整数で指定する。
+`--current` または `--readings` をこの方式に渡すと入力エラーになる。
+`--history-metadata` を使う場合は、学習データの出典 `source`、ライセンス `license`、データの版 `version` をそれぞれ文字列とする JSON オブジェクトを渡す。
+この情報は学習データのハッシュとともに生成時のマニフェストに記録する。
+
+```sh
+panini typo-build --mode context-frequency --lang ja --date 2026-12-13 \
+  --history history.ndjson --gold gold.ndjson --margin 712 --output ja-context.model
+panini typo-evaluate ja-context.model gold.ndjson
+panini lint --lang ja --typo-model ja-context.model manuscript.md
+```
+
+現行記事、編集履歴、評価データは、JSON オブジェクトを一行に一つずつ書いた NDJSON である。
 
 | 入力 | フィールド |
 | --- | --- |
@@ -77,7 +100,7 @@ panini lint --lang en --typo-model en.model manuscript.md
 | 編集履歴 | 親子それぞれの `page`、`revision`、`text`。子は `parent` に親のリビジョン ID を持ち、確認済みの誤字の修正は `classification` を `typo` とする。編集要約は `summary`、タグは `tags` に入れる。 |
 | 評価データ | `page`、`text`、訂正箇所を並べた `corrections`。各訂正は入力の UTF-8 バイト位置 `start` と `end`、および `replacement` を持つ。正しい原稿の `corrections` は空配列にする。 |
 
-`panini typo-evaluate` は、編集距離、文脈統計、文脈統計と混同表を使う三方式を評価する。
+`panini typo-evaluate` は、v1 の編集距離、文脈統計、文脈統計と混同表を使う三方式、または v2 の文脈頻度を評価する。
 評価にはモデルと、そのマニフェストにハッシュを記録した評価データを渡す。
 候補を同じ位置で比較する評価に加え、誤り位置を伏せて原稿全体を検査し、訂正の成否と誤警告を数える。
 比較のため、現行本文と評価本文の言語・出典の版、対象の原稿の種類、学習済みの取り違えかどうかを記録する。

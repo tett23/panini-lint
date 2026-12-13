@@ -46,13 +46,23 @@ def rows(path, pages, texts, maximum, require_one:)
   output
 end
 
+confirmation = ARGV.first == '--confirmation'
+ARGV.shift if confirmation
 gold, test, *exclude = ARGV
+abort 'Usage: ruby prepare-splits.rb [--confirmation] GOLD TEST EXCLUSION...' unless gold && test
 pages, texts = read_exclusions(exclude)
-groups = {
-  manual: rows(gold, pages, texts, 300, require_one: false),
-  dev: rows(test, pages, texts, 350, require_one: true),
-  mined: rows(test, pages, texts, 500, require_one: true)
-}
+groups = if confirmation
+           {
+             confirm_manual: rows(gold, pages, texts, 200, require_one: false),
+             confirm_mined: rows(test, pages, texts, 500, require_one: true)
+           }
+         else
+           {
+             manual: rows(gold, pages, texts, 300, require_one: false),
+             dev: rows(test, pages, texts, 350, require_one: true),
+             mined: rows(test, pages, texts, 500, require_one: true)
+           }
+         end
 groups.each do |group, entries|
   File.open("#{group}.ndjson", 'w') { |f| entries.each { |row| f.puts(JSON.generate(row)) } }
   warn "#{group}: #{entries.size / 2} pairs"

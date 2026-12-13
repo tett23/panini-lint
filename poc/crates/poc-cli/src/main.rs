@@ -74,7 +74,12 @@ fn print_usage() {
         panini train <FILE...> [--dict DICT_BIN] [--profile self|<id>] [--cache-dir DIR] [--seed N]\n  \
         panini dict-build <SUDACHI_CSV...> <OUTPUT_DICT> [--matrix MATRIX_DEF]\n  \
         panini typo-build --lang ja|en --date YYYY-MM-DD --current FILE --history FILE --gold FILE --output MODEL [--readings FILE] [--limit N] [--margin N]\n  \
+        panini typo-build --mode context-frequency --lang ja --date YYYY-MM-DD --history FILE --gold FILE --margin N --output MODEL [--limit N] [--history-metadata FILE]\n  \
         panini typo-evaluate <MODEL> <GOLD>\n  \
+        --mode context-frequency  Build a Japanese v2 model from contextual history edits.\n  \
+                                  Requires --lang ja, --history, --gold, and --margin.\n  \
+        --margin <N>              Minimum score gap. Context-frequency scores use 1/1024 units.\n  \
+        --history-metadata <FILE> Record source, license, and version from a JSON object for v2.\n  \
         --typo-model <FILE>  Load an offline typo model for its language. Repeat for additional languages.\n  \
         --ja-alnum-space <MODE>  Require, forbid, or ignore spaces at Japanese-alphanumeric boundaries (default: ignore).\n  \
         panini explain <CODE>\n  \

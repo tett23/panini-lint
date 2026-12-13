@@ -9,9 +9,12 @@ use poc_core::hash::{hex_digest, sha256};
 use poc_core::span::ByteRange;
 use poc_core::typo::{self, ScoreMode, TypoLanguage, TypoModel};
 use poc_core::unicode_nfc::normalize_nfc;
+use poc_markup::InputFormat;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
+
+mod context_frequency;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +28,26 @@ struct Revision {
     summary: String,
     #[serde(default)]
     tags: Vec<String>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct HistoryMetadata {
+    source: String,
+    license: String,
+    version: String,
+}
+
+fn read_history_metadata(path: &str) -> Result<HistoryMetadata, String> {
+    let info: HistoryMetadata =
+        serde_json::from_str(&read(path)?).map_err(|error| format!("{path}: {error}"))?;
+    if [&info.source, &info.license, &info.version]
+        .iter()
+        .any(|v| v.trim().is_empty())
+    {
+        return Err("history metadata requires nonempty source, license, and version".into());
+    }
+    Ok(info)
 }
 
 #[derive(Deserialize)]
@@ -115,16 +138,16 @@ fn validate_gold(gold: &[Gold]) -> Result<(), String> {
 }
 
 fn validate_training(
-    current: &[Revision],
+    current: Option<&[Revision]>,
     history: &[Revision],
     gold: &[Gold],
 ) -> Result<(), String> {
-    if current.is_empty() {
+    if current.is_some_and(<[Revision]>::is_empty) {
         return Err("current corpus must contain at least one article".into());
     }
     let pages: BTreeSet<_> = gold.iter().map(|doc| doc.page).collect();
     let texts: BTreeSet<_> = gold.iter().flat_map(|doc| text_keys(&doc.text)).collect();
-    for source in [current, history] {
+    for source in current.into_iter().chain([history]) {
         let mut revisions = BTreeSet::new();
         for row in source {
             if row.page == 0 || row.revision == 0 || !revisions.insert(row.revision) {
@@ -247,12 +270,9 @@ fn extract_pair(language: TypoLanguage, before: &str, after: &str) -> Option<(St
     }
 }
 
-fn count_confusions(
-    language: TypoLanguage,
-    history: &[Revision],
-) -> Result<BTreeMap<(String, String), u32>, String> {
+fn reviewed_pairs(history: &[Revision]) -> Result<Vec<(&Revision, &Revision)>, String> {
     let revisions: BTreeMap<_, _> = history.iter().map(|row| (row.revision, row)).collect();
-    let mut pairs = BTreeMap::<(String, String), u32>::new();
+    let mut pairs = Vec::new();
     for child in history {
         if child.classification.as_deref() != Some("typo") {
             continue;
@@ -260,6 +280,7 @@ fn count_confusions(
         let parent = child
             .parent
             .and_then(|id| revisions.get(&id))
+            .copied()
             .filter(|parent| parent.page == child.page && parent.revision != child.revision)
             .ok_or_else(|| {
                 format!(
@@ -272,6 +293,17 @@ fn count_confusions(
         {
             continue;
         }
+        pairs.push((parent, child));
+    }
+    Ok(pairs)
+}
+
+fn count_confusions(
+    language: TypoLanguage,
+    history: &[Revision],
+) -> Result<BTreeMap<(String, String), u32>, String> {
+    let mut pairs = BTreeMap::<(String, String), u32>::new();
+    for (parent, child) in reviewed_pairs(history)? {
         let before: Vec<_> = split_sentences(&parent.text).collect();
         let after: Vec<_> = split_sentences(&child.text).collect();
         if before.len() == after.len() {
@@ -370,8 +402,10 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
             name,
             "--lang"
                 | "--date"
+                | "--mode"
                 | "--current"
                 | "--history"
+                | "--history-metadata"
                 | "--gold"
                 | "--readings"
                 | "--output"
@@ -478,6 +512,27 @@ pub fn build_command(args: &[String]) -> Result<(), String> {
     };
     let language =
         TypoLanguage::parse(required("--lang")?).ok_or("typo-build supports only ja and en")?;
+    let contextual = match opts.get("--mode").copied() {
+        None => false,
+        Some("context-frequency") => true,
+        Some(mode) => return Err(format!("unknown typo-build mode {mode}")),
+    };
+    let metadata_path = opts.get("--history-metadata").copied();
+    let readings_path = opts.get("--readings").copied();
+    let current_path = if contextual {
+        if language != TypoLanguage::Ja || opts.contains_key("--current") || readings_path.is_some()
+        {
+            return Err(
+                "context-frequency requires --lang ja and uses no --current or --readings".into(),
+            );
+        }
+        None
+    } else {
+        if metadata_path.is_some() {
+            return Err("--history-metadata requires --mode context-frequency".into());
+        }
+        Some(required("--current")?)
+    };
     let date = required("--date")?;
     if !valid_date(date) {
         return Err("typo-build requires --date YYYY-MM-DD".into());
@@ -487,16 +542,20 @@ pub fn build_command(args: &[String]) -> Result<(), String> {
         .unwrap_or(&"8")
         .parse()
         .map_err(|_| "invalid --limit")?;
-    let margin: i32 = opts
-        .get("--margin")
-        .unwrap_or(&"64")
-        .parse()
-        .map_err(|_| "invalid --margin")?;
-    let current_path = required("--current")?;
+    let margin = if contextual {
+        required("--margin")?
+    } else {
+        opts.get("--margin").copied().unwrap_or("64")
+    };
+    let margin: i32 = margin.parse().map_err(|_| "invalid --margin")?;
+    if !(1..=1024).contains(&limit) || margin <= 0 {
+        return Err(
+            "typo candidate limit must be in 1..=1024 and margin must be a positive i32".into(),
+        );
+    }
     let history_path = required("--history")?;
     let gold_path = required("--gold")?;
     let output = required("--output")?;
-    let readings_path = opts.get("--readings").copied();
 
     let manifest_path = output_sidecar(output, ".manifest.json");
     let lock_path = output_sidecar(output, ".lock");
@@ -511,10 +570,11 @@ pub fn build_command(args: &[String]) -> Result<(), String> {
         return Err("model, manifest, and lock paths must refer to different files".into());
     }
     for path in [
-        Some(current_path),
+        current_path,
         Some(history_path),
         Some(gold_path),
         readings_path,
+        metadata_path,
     ]
     .into_iter()
     .flatten()
@@ -525,47 +585,67 @@ pub fn build_command(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let current = read(current_path)?;
     let history = read(history_path)?;
     let gold = read(gold_path)?;
-    let readings = readings_path.map(read).transpose()?;
-    let current_rows = parse_ndjson::<Revision>(current_path, &current)?;
     let history_rows = parse_ndjson::<Revision>(history_path, &history)?;
     let gold_rows = parse_ndjson::<Gold>(gold_path, &gold)?;
     validate_gold(&gold_rows)?;
-    validate_training(&current_rows, &history_rows, &gold_rows)?;
-    let confusions = count_confusions(language, &history_rows)?;
-    let source = model_source(
-        language,
-        limit,
-        margin,
-        &current_rows,
-        &confusions,
-        readings.as_deref(),
-    )?;
-    TypoModel::parse(&source)?;
-
-    let manifest = json!({
-        "format": 1,
+    let mut manifest = json!({
         "date": date,
         "language": language.as_str(),
-        "extractor": "reviewed-parent-pairs-v1",
         "normalization": "panini-nfc1",
-        "boundaries": "ja-graphemes-en-words1",
-        "current_origin": "Wikipedia current article prose",
-        "history_origin": "Wikipedia reviewed revision pairs",
-        "current_sha256": sha(&current),
         "history_sha256": sha(&history),
         "gold_sha256": sha(&gold),
-        "readings_sha256": readings.as_ref().map(|source| sha(source)),
-        "model_sha256": sha(&source),
-        "current_articles": current_rows.len(),
         "history_revisions": history_rows.len(),
         "gold_documents": gold_rows.len(),
-        "confusion_pairs": confusions.len(),
         "candidate_limit": limit,
         "score_margin": margin,
     });
+    let (source, summary) = if let Some(current_path) = current_path {
+        let current = read(current_path)?;
+        let readings = readings_path.map(read).transpose()?;
+        let current_rows = parse_ndjson::<Revision>(current_path, &current)?;
+        validate_training(Some(&current_rows), &history_rows, &gold_rows)?;
+        let confusions = count_confusions(language, &history_rows)?;
+        let source = model_source(
+            language,
+            limit,
+            margin,
+            &current_rows,
+            &confusions,
+            readings.as_deref(),
+        )?;
+        manifest["format"] = json!(1);
+        manifest["extractor"] = json!("reviewed-parent-pairs-v1");
+        manifest["boundaries"] = json!("ja-graphemes-en-words1");
+        manifest["current_origin"] = json!("Wikipedia current article prose");
+        manifest["history_origin"] = json!("Wikipedia reviewed revision pairs");
+        manifest["current_sha256"] = json!(sha(&current));
+        manifest["readings_sha256"] = json!(readings.as_deref().map(sha));
+        manifest["current_articles"] = json!(current_rows.len());
+        manifest["confusion_pairs"] = json!(confusions.len());
+        (source, format!("{} confusion pairs", confusions.len()))
+    } else {
+        let metadata = metadata_path.map(read_history_metadata).transpose()?;
+        validate_training(None, &history_rows, &gold_rows)?;
+        let (source, rules, pairs) = context_frequency::model_source(&history_rows, limit, margin)?;
+        manifest["format"] = json!(2);
+        manifest["extractor"] = json!("reviewed-parent-pairs-context-frequency-v2");
+        manifest["boundaries"] = json!(typo::CONTEXT_BOUNDARIES);
+        manifest["history_origin"] = json!(
+            metadata
+                .as_ref()
+                .map_or("user-supplied reviewed revision pairs", |m| &m.source)
+        );
+        manifest["history_license"] = json!(metadata.as_ref().map(|m| &m.license));
+        manifest["history_version"] = json!(metadata.as_ref().map_or(date, |m| &m.version));
+        manifest["history_reviewed_pairs"] = json!(pairs);
+        manifest["context_rules"] = json!(rules);
+        (source, format!("{rules} contextual rules"))
+    };
+    TypoModel::parse(&source)?;
+    let model_sha256 = sha(&source);
+    manifest["model_sha256"] = json!(model_sha256);
     let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
     // Keep the inode in place so concurrent writers always lock the same file.
     let lock = fs::OpenOptions::new()
@@ -586,10 +666,8 @@ pub fn build_command(args: &[String]) -> Result<(), String> {
     manifest_temp.publish(&manifest_path)?;
     model_temp.publish(output_path)?;
     println!(
-        "built {output} ({} bytes, {} confusion pairs, SHA-256 {})",
-        source.len(),
-        confusions.len(),
-        sha(&source)
+        "built {output} ({} bytes, {summary}, SHA-256 {model_sha256})",
+        source.len()
     );
     Ok(())
 }
@@ -630,9 +708,15 @@ fn fraction(numerator: usize, denominator: usize) -> Option<f64> {
 
 fn evaluate(model: &TypoModel, mode: ScoreMode, gold: &[Gold]) -> Metrics {
     let mut metrics = Metrics::default();
+    let contextual = model.is_context_frequency();
     for doc in gold {
-        let predictions: BTreeSet<_> = model
-            .find(&doc.text, mode)
+        let ranges = contextual
+            .then(|| context_frequency::literal_ranges(&doc.text, InputFormat::PlainText));
+        let hits = match &ranges {
+            Some(ranges) => model.find_contextual(&doc.text, ranges),
+            None => model.find(&doc.text, mode),
+        };
+        let predictions: BTreeSet<_> = hits
             .into_iter()
             .map(|hit| canonical_edit(&doc.text, hit.range, &hit.replacement))
             .collect();
@@ -651,13 +735,18 @@ fn evaluate(model: &TypoModel, mode: ScoreMode, gold: &[Gold]) -> Metrics {
             let expected = canonical_edit(&doc.text, edit.range(), &edit.replacement);
             let mut rank = None;
             let mut seen = false;
-            for position in model.rank_covering(&doc.text, edit.range(), mode) {
+            let positions = match &ranges {
+                Some(ranges) => model.rank_contextual(&doc.text, ranges, edit.range()),
+                None => model.rank_covering(&doc.text, edit.range(), mode),
+            };
+            for position in positions {
                 for (index, candidate) in position.candidates.iter().enumerate() {
                     if canonical_edit(&doc.text, position.range, &candidate.replacement) == expected
                     {
                         let observed =
                             &doc.text[position.range.start as usize..position.range.end as usize];
-                        seen |= model.known_confusion(observed, &candidate.replacement);
+                        seen |=
+                            contextual || model.known_confusion(observed, &candidate.replacement);
                         rank = Some(rank.map_or(index, |old: usize| old.min(index)));
                     }
                 }
@@ -701,11 +790,16 @@ pub fn evaluate_command(args: &[String]) -> Result<(), String> {
     let gold = parse_ndjson::<Gold>(gold_path, &gold_source)?;
     validate_gold(&gold)?;
 
-    for (mode, name) in [
-        (ScoreMode::Distance, "distance"),
-        (ScoreMode::Context, "context"),
-        (ScoreMode::History, "history"),
-    ] {
+    let modes: &[(ScoreMode, &str)] = if model.is_context_frequency() {
+        &[(ScoreMode::History, "context-frequency")]
+    } else {
+        &[
+            (ScoreMode::Distance, "distance"),
+            (ScoreMode::Context, "context"),
+            (ScoreMode::History, "history"),
+        ]
+    };
+    for &(mode, name) in modes {
         let start = Instant::now();
         let m = evaluate(&model, mode, &gold);
         println!(
