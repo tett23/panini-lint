@@ -130,11 +130,11 @@ fn analyze_en_sentence<S: TraceSink>(
             idx += ch.len_utf8();
             continue;
         }
-        let end = if ch.is_ascii_alphanumeric() {
+        let end = if is_en_word_char(ch) {
             let mut e = idx + ch.len_utf8();
             while e < text.len() {
                 let nc = text[e..].chars().next().unwrap();
-                if nc.is_ascii_alphanumeric() || nc == '\'' || nc == '-' {
+                if is_en_word_char(nc) || nc == '\'' || nc == '-' {
                     e += nc.len_utf8();
                 } else {
                     break;
@@ -153,7 +153,7 @@ fn analyze_en_sentence<S: TraceSink>(
                 (PosCategory::Verb, "VB")
             }
             _ if !ch.is_alphanumeric() => (PosCategory::Symbol, "PUNCT"),
-            _ if !ch.is_ascii() => (PosCategory::Unknown, "NON_EN"),
+            _ if !ch.is_ascii() && !is_latin_letter(ch) => (PosCategory::Unknown, "NON_EN"),
             _ => (PosCategory::NounGeneral, "NN"),
         };
 
@@ -192,7 +192,8 @@ fn analyze_en_sentence<S: TraceSink>(
             && a.pos != PosCategory::Unknown
             && a.placeholder_id.is_none()
             && b.placeholder_id.is_none()
-            && a.lemma == b.lemma
+            && a.surface.eq_ignore_ascii_case(&b.surface)
+            && !(a.surface.eq_ignore_ascii_case("had") || a.surface.eq_ignore_ascii_case("that"))
             && a.surface.bytes().all(|x| x.is_ascii_alphabetic())
             && b.surface.bytes().all(|x| x.is_ascii_alphabetic())
         {
@@ -232,12 +233,22 @@ fn analyze_en_sentence<S: TraceSink>(
                 Some(starts_with_en_vowel_sound(&b.surface))
             };
             if let Some(expect_an) = needs_an {
-                let mismatch = (a.lemma == "a" && expect_an) || (a.lemma == "an" && !expect_an);
+                let archaic =
+                    a.lemma == "an" && b.placeholder_id.is_none() && archaic_an_before(&b.surface);
+                let mismatch =
+                    !archaic && ((a.lemma == "a" && expect_an) || (a.lemma == "an" && !expect_an));
                 sink.decision(|| TraceDecision {
                     rule: "P03001".into(),
                     range: a.source_range,
                     sentence_id: Some(sent_id),
-                    outcome: if mismatch { "match" } else { "agree" }.into(),
+                    outcome: if archaic {
+                        "archaic"
+                    } else if mismatch {
+                        "match"
+                    } else {
+                        "agree"
+                    }
+                    .into(),
                     evidence: object([
                         ("article", a.surface.as_str().into()),
                         ("next", b.surface.as_str().into()),
@@ -290,15 +301,66 @@ fn analyze_en_sentence<S: TraceSink>(
     (tokens, diags)
 }
 
+/// Latin letters past ASCII (U+00C0 to U+024F) that belong to English words, such as `æ`.
+fn is_latin_letter(ch: char) -> bool {
+    ('\u{C0}'..='\u{24F}').contains(&ch) && ch.is_alphabetic()
+}
+
+fn is_en_word_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || is_latin_letter(ch)
+}
+
+/// Row of the ADR 0007 pronunciation table that `word` falls in, and whether it starts
+/// with a vowel sound. Rows are tried from the top.
+fn en_sound(word: &str) -> (u8, bool) {
+    let mut chars = word.chars();
+    if let (Some(first), None) = (chars.next(), chars.next()) {
+        if first.is_uppercase() {
+            return if "AEFHILMNORSX".contains(first) {
+                (1, true)
+            } else {
+                (2, false)
+            };
+        }
+    }
+    let lower = word.to_lowercase();
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| lower.starts_with(p));
+    if starts(&["hour", "honest", "honour", "honor", "heir"]) {
+        (3, true)
+    } else if starts(&["oner"]) {
+        (4, true)
+    } else if starts(&["one", "once"]) {
+        (5, false)
+    } else if starts(&["unanim"]) {
+        (6, false)
+    } else if (lower.starts_with("un") && lower.chars().nth(2) != Some('i'))
+        || starts(&["unin", "unim"])
+    {
+        (7, true)
+    } else if starts(&[
+        "uni", "use", "usu", "usa", "uti", "ura", "uri", "ure", "eu", "ewe", "ubiq",
+    ]) {
+        (8, false)
+    } else if starts(&["æ", "œ"]) {
+        (9, true)
+    } else if starts(&["a", "e", "i", "o", "u"]) {
+        (10, true)
+    } else {
+        (11, false)
+    }
+}
+
 fn starts_with_en_vowel_sound(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    if lower.starts_with("uni") || lower.starts_with("use") || lower.starts_with("eur") {
-        return false;
+    en_sound(word).1
+}
+
+/// `an` before /w/, /juː/ or a spelled `h`, accepted as the older usage.
+fn archaic_an_before(word: &str) -> bool {
+    match en_sound(word).0 {
+        5 | 6 | 8 => true,
+        11 => word.to_lowercase().starts_with('h'),
+        _ => false,
     }
-    if lower.starts_with("hour") || lower.starts_with("honest") {
-        return true;
-    }
-    lower.starts_with(['a', 'e', 'i', 'o', 'u'])
 }
 
 /// Lightweight deterministic English lemmatizer for regular inflection.
@@ -728,6 +790,179 @@ mod tests {
             !diags_jp.iter().any(|d| d.code.as_str() == "P03002"),
             "non-ASCII Japanese characters must not trigger English P03002: {:?}",
             diags_jp
+        );
+    }
+
+    fn english(text: &str) -> (DocumentIr, Vec<Diagnostic>, Vec<TraceDecision>) {
+        let mut parsed = parse_document("en.md", text, InputFormat::Markdown, LangCode::En, "m");
+        let mut trace = poc_core::trace::VecTrace(Vec::new());
+        let diags = analyze_multilingual_traced(&mut parsed.ir, &mut trace);
+        (parsed.ir, diags, trace.0)
+    }
+
+    /// `(next word, outcome, diagnosed)` of each `P03001` decision.
+    fn articles(text: &str) -> Vec<(String, String, bool)> {
+        let (ir, diags, trace) = english(text);
+        trace
+            .iter()
+            .filter(|d| d.rule == "P03001")
+            .map(|d| {
+                let next = ir
+                    .tokens
+                    .iter()
+                    .find(|t| t.source_range.start > d.range.start)
+                    .map(|t| t.surface.clone())
+                    .unwrap_or_default();
+                let diagnosed = diags
+                    .iter()
+                    .any(|g| g.code.as_str() == "P03001" && g.range == d.range);
+                (next, d.outcome.clone(), diagnosed)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn adr0007_i8_follows_the_pronunciation_table() {
+        let table: &[(&str, u8, bool)] = &[
+            ("A", 1, true),
+            ("F", 1, true),
+            ("H", 1, true),
+            ("X", 1, true),
+            ("B", 2, false),
+            ("U", 2, false),
+            ("hour", 3, true),
+            ("honest", 3, true),
+            ("honour", 3, true),
+            ("Honorable", 3, true),
+            ("heir", 3, true),
+            ("heiress", 3, true),
+            ("onerous", 4, true),
+            ("one", 5, false),
+            ("once", 5, false),
+            ("unanimous", 6, false),
+            ("uncle", 7, true),
+            ("uninterrupted", 7, true),
+            ("unimportant", 7, true),
+            ("union", 8, false),
+            ("universal", 8, false),
+            ("useful", 8, false),
+            ("usual", 8, false),
+            ("usage", 8, false),
+            ("utility", 8, false),
+            ("uranium", 8, false),
+            ("urine", 8, false),
+            ("urethra", 8, false),
+            ("European", 8, false),
+            ("eulogy", 8, false),
+            ("ewe", 8, false),
+            ("ubiquitous", 8, false),
+            ("æsthetic", 9, true),
+            ("Æsop", 9, true),
+            ("œsophagus", 9, true),
+            ("apple", 10, true),
+            ("idea", 10, true),
+            ("Under", 7, true),
+            ("table", 11, false),
+            ("hotel", 11, false),
+            ("html", 11, false),
+        ];
+        for &(word, row, vowel) in table {
+            assert_eq!(en_sound(word), (row, vowel), "{word}");
+            assert_eq!(starts_with_en_vowel_sound(word), vowel, "{word}");
+        }
+    }
+
+    #[test]
+    fn adr0007_i8_agrees_with_the_table_in_text() {
+        let found = articles(
+            "an honour, an heir, an hour, a one, a once, a usual, a union, an F, an Æsop.",
+        );
+        assert_eq!(found.len(), 9, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|(_, outcome, hit)| outcome == "agree" && !hit),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn adr0007_i9_allows_archaic_an() {
+        let found = articles("an hotel, an universal, such an one, an ewe, an unanimous vote.");
+        assert_eq!(found.len(), 5, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|(_, outcome, hit)| outcome == "archaic" && !hit),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn adr0007_i10_reports_mismatches() {
+        let found = articles("a apple, a honour, an the, an table, a H.");
+        assert_eq!(found.len(), 5, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|(_, outcome, hit)| outcome == "match" && *hit),
+            "{found:?}"
+        );
+    }
+
+    fn duplicates(text: &str) -> Vec<String> {
+        let (ir, diags, trace) = english(text);
+        let traced = trace.iter().filter(|d| d.rule == "P03002").count();
+        let found: Vec<_> = diags
+            .iter()
+            .filter(|d| d.code.as_str() == "P03002")
+            .map(|d| {
+                ir.tokens
+                    .iter()
+                    .find(|t| t.source_range == d.range)
+                    .map(|t| t.surface.clone())
+                    .unwrap_or_default()
+            })
+            .collect();
+        assert_eq!(traced, found.len());
+        found
+    }
+
+    #[test]
+    fn adr0007_i11_reports_only_same_surfaces() {
+        for text in [
+            "I had had enough.",
+            "He said that that was fine.",
+            "That that is true.",
+            "They shall dream dreams.",
+            "Cats cat.",
+        ] {
+            assert_eq!(duplicates(text), Vec::<String>::new(), "{text}");
+        }
+        assert_eq!(duplicates("Look in in the box."), ["in"]);
+        assert_eq!(duplicates("Read the The book."), ["The"]);
+        assert_eq!(duplicates("HAD Had"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn adr0007_i12_keeps_latin_letters_in_one_word() {
+        let (ir, _, _) = english("anæsthetics and Æsop, café crème, naïve, Łódź.");
+        let surfaces: Vec<_> = ir.tokens.iter().map(|t| t.surface.as_str()).collect();
+        assert_eq!(
+            surfaces,
+            [
+                "anæsthetics",
+                "and",
+                "Æsop",
+                ",",
+                "café",
+                "crème",
+                ",",
+                "naïve",
+                ",",
+                "Łódź",
+                "."
+            ]
         );
     }
 
