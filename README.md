@@ -50,6 +50,9 @@ allow = ["終る"]
 会話や引用も検査するときは、対象の規則で `scopes = ["paragraph", "dialogue", "quote"]` を指定する。
 規則ごとの設定と診断コードは [仕様](docs/specifications.md#日本語の語法と文体の検査) を参照。
 
+SudachiDict から `panini dict-build` で作った `PANDAT04` の辞書では、ら抜きを辞書に付けた印で見つける。
+印の付け方は [ADR 0007](docs/adr/0007-suppress-false-alarms-found-in-public-corpora.md) で変わったので、それより前に作った辞書は作り直す。
+
 リポジトリのルートで、原稿のパスを指定して実行する。
 
 ```sh
