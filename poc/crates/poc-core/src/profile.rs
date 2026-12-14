@@ -192,60 +192,73 @@ pub fn filter_diagnostics_with_disable_priority(
 ) -> Vec<Diagnostic> {
     let mut out = Vec::with_capacity(diags.len());
     for mut diag in diags {
-        // Keep structural/system errors (`P01xxx`, `P06xxx`) active unless explicitly matched.
-        let mut active_regs: Vec<&str> = Vec::new();
-        for span in &ir.spans {
-            if diag.range.start >= span.source_range.start && diag.range.start < span.source_range.end
-            {
-                if let Some(r) = span.register.as_deref() {
-                    if !active_regs.contains(&r) {
-                        active_regs.push(r);
-                    }
-                }
-            }
+        if let Some(severity) = profile_severity(ir, &diag, profile, emet_rules, &prefer_disable) {
+            diag.severity = severity;
+            out.push(diag);
         }
-        for reg in &ir.inline_registers {
-            if diag.range.start >= reg.source_range.start
-                && diag.range.start < reg.source_range.end
-                && !active_regs.contains(&reg.register.as_str())
-            {
-                active_regs.push(reg.register.as_str());
-            }
-        }
-
-        let code = diag.code.as_str();
-        let disable_has_priority = prefer_disable(code);
-        let mut disabled = disable_has_priority && profile.base.disables(code);
-        let mut decision = profile.base.override_for(code);
-        for reg_name in &active_regs {
-            if let Some(pol) = profile.register_policy(reg_name) {
-                disabled |= disable_has_priority && pol.disables(code);
-                if let Some(ov) = pol.override_for(code) {
-                    decision = Some(ov);
-                }
-            }
-            for er in emet_rules {
-                let matches_reg = er.register.as_deref() == Some(*reg_name)
-                    || *reg_name == er.command_name
-                    || *reg_name == format!("cmd:{}", er.command_name);
-                if matches_reg && er.disable.iter().any(|p| code_matches(p, code)) {
-                    disabled = true;
-                    decision = Some(SeverityOverride::Off);
-                }
-            }
-        }
-
-        if disable_has_priority && disabled {
-            continue;
-        }
-        match decision {
-            Some(SeverityOverride::Off) => continue,
-            Some(SeverityOverride::Set(sev)) => diag.severity = sev,
-            None => {}
-        }
-        out.push(diag);
     }
     out
+}
+
+/// The severity a profile gives one diagnostic, or `None` when the profile, an Emet
+/// annotation, or `--disable` turns it off.
+pub fn profile_severity(
+    ir: &DocumentIr,
+    diag: &Diagnostic,
+    profile: &LintProfile,
+    emet_rules: &[EmetAnnotationRule],
+    prefer_disable: &impl Fn(&str) -> bool,
+) -> Option<Severity> {
+    // Keep structural/system errors (`P01xxx`, `P06xxx`) active unless explicitly matched.
+    let mut active_regs: Vec<&str> = Vec::new();
+    for span in &ir.spans {
+        if diag.range.start >= span.source_range.start && diag.range.start < span.source_range.end {
+            if let Some(r) = span.register.as_deref() {
+                if !active_regs.contains(&r) {
+                    active_regs.push(r);
+                }
+            }
+        }
+    }
+    for reg in &ir.inline_registers {
+        if diag.range.start >= reg.source_range.start
+            && diag.range.start < reg.source_range.end
+            && !active_regs.contains(&reg.register.as_str())
+        {
+            active_regs.push(reg.register.as_str());
+        }
+    }
+
+    let code = diag.code.as_str();
+    let disable_has_priority = prefer_disable(code);
+    let mut disabled = disable_has_priority && profile.base.disables(code);
+    let mut decision = profile.base.override_for(code);
+    for reg_name in &active_regs {
+        if let Some(pol) = profile.register_policy(reg_name) {
+            disabled |= disable_has_priority && pol.disables(code);
+            if let Some(ov) = pol.override_for(code) {
+                decision = Some(ov);
+            }
+        }
+        for er in emet_rules {
+            let matches_reg = er.register.as_deref() == Some(*reg_name)
+                || *reg_name == er.command_name
+                || *reg_name == format!("cmd:{}", er.command_name);
+            if matches_reg && er.disable.iter().any(|p| code_matches(p, code)) {
+                disabled = true;
+                decision = Some(SeverityOverride::Off);
+            }
+        }
+    }
+
+    if disable_has_priority && disabled {
+        return None;
+    }
+    match decision {
+        Some(SeverityOverride::Off) => None,
+        Some(SeverityOverride::Set(sev)) => Some(sev),
+        None => Some(diag.severity),
+    }
 }
 
 #[derive(Clone)]
@@ -513,7 +526,12 @@ fn split_emet_list_values(v: &str) -> Vec<String> {
         inner
     };
     body.split(',')
-        .map(|item| item.trim().trim_matches('"').trim_start_matches(':').to_string())
+        .map(|item| {
+            item.trim()
+                .trim_matches('"')
+                .trim_start_matches(':')
+                .to_string()
+        })
         .filter(|s| !s.is_empty())
         .collect()
 }

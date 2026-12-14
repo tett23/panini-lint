@@ -72,7 +72,10 @@ pub fn apply_erasure(words: &[JboWord]) -> Vec<JboWord> {
 }
 
 /// Classify a Lojban token according to `ZantufaCompat` or `CllStrict` word-class rules.
-pub fn classify_lojban_word(word: &str, profile: LojbanGrammarProfile) -> (&'static str, &'static str) {
+pub fn classify_lojban_word(
+    word: &str,
+    profile: LojbanGrammarProfile,
+) -> (&'static str, &'static str) {
     let clean = word.trim_matches('.');
     match clean {
         "mi" | "do" | "ti" | "ta" | "tu" | "ko'a" | "ko'e" | "ko'i" | "da" | "de" | "di"
@@ -140,11 +143,16 @@ pub fn classify_lojban_word(word: &str, profile: LojbanGrammarProfile) -> (&'sta
 }
 
 fn is_cmevla(s: &str) -> bool {
-    !s.is_empty() && s.bytes().last().is_some_and(|b| !matches!(b, b'a' | b'e' | b'i' | b'o' | b'u' | b'y'))
+    !s.is_empty()
+        && s.bytes()
+            .last()
+            .is_some_and(|b| !matches!(b, b'a' | b'e' | b'i' | b'o' | b'u' | b'y'))
 }
 
 fn ends_with_vowel(s: &str) -> bool {
-    s.bytes().last().is_some_and(|b| matches!(b, b'a' | b'e' | b'i' | b'o' | b'u'))
+    s.bytes()
+        .last()
+        .is_some_and(|b| matches!(b, b'a' | b'e' | b'i' | b'o' | b'u'))
 }
 
 fn is_gismu(s: &str) -> bool {
@@ -229,6 +237,8 @@ pub fn analyze_lojban(
                 score_milli: 900,
                 hard_boundary: false,
                 placeholder_id: None,
+                norm: None,
+                reading: None,
             });
             next_tok_id += 1;
 
@@ -333,15 +343,34 @@ impl<'a> ClauseBuilder<'a> {
     }
 
     fn parse_statement(&mut self, root_id: u32, words: &[JboWord]) -> u32 {
-        let stmt_range = ByteRange::new(words.first().unwrap().range.start, words.last().unwrap().range.end);
-        let stmt_id = self.alloc_node(Some(root_id), "statement", None, None, None, stmt_range, false);
+        let stmt_range = ByteRange::new(
+            words.first().unwrap().range.start,
+            words.last().unwrap().range.end,
+        );
+        let stmt_id = self.alloc_node(
+            Some(root_id),
+            "statement",
+            None,
+            None,
+            None,
+            stmt_range,
+            false,
+        );
 
         // Check `zoi` delimiters (`ZOI <delim> ... <delim>`) and `lu ... li'u` balance.
         let mut idx = 0usize;
         let mut prenex_end = 0usize;
         if let Some(zohu_pos) = words.iter().position(|w| w.selmaho == "ZOhU") {
             let p_range = ByteRange::new(words[0].range.start, words[zohu_pos].range.end);
-            let pn_id = self.alloc_node(Some(stmt_id), "prenex", None, Some("PN"), None, p_range, false);
+            let pn_id = self.alloc_node(
+                Some(stmt_id),
+                "prenex",
+                None,
+                Some("PN"),
+                None,
+                p_range,
+                false,
+            );
             for w in &words[..=zohu_pos] {
                 let wid = self.alloc_node(
                     Some(pn_id),
@@ -363,8 +392,19 @@ impl<'a> ClauseBuilder<'a> {
             return stmt_id;
         }
 
-        let sent_range = ByteRange::new(core.first().unwrap().range.start, core.last().unwrap().range.end);
-        let sent_id = self.alloc_node(Some(stmt_id), "sentence", None, None, None, sent_range, false);
+        let sent_range = ByteRange::new(
+            core.first().unwrap().range.start,
+            core.last().unwrap().range.end,
+        );
+        let sent_id = self.alloc_node(
+            Some(stmt_id),
+            "sentence",
+            None,
+            None,
+            None,
+            sent_range,
+            false,
+        );
         self.attach_child(stmt_id, sent_id);
 
         // Locate main selbri position (first BRIVLA outside `lo ... ku`, `lu ... li'u`, `zoi ...`, `nu ... kei`).
@@ -387,18 +427,28 @@ impl<'a> ClauseBuilder<'a> {
                     });
                     break;
                 };
-                if let Some(close_rel) = core[idx + 2..].iter().position(|x| x.surface == delim.surface) {
+                if let Some(close_rel) = core[idx + 2..]
+                    .iter()
+                    .position(|x| x.surface == delim.surface)
+                {
                     let close_idx = idx + 2 + close_rel;
                     let mut chunk = Vec::new();
                     if let Some((_, fw)) = pending_fa.take() {
                         chunk.push(fw);
                     }
                     chunk.extend_from_slice(&core[idx..=close_idx]);
-                    let label = chunk.iter().map(|x| x.surface.as_str()).collect::<Vec<_>>().join(" ");
+                    let label = chunk
+                        .iter()
+                        .map(|x| x.surface.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     terms_before.push((
                         None,
                         label,
-                        ByteRange::new(chunk.first().unwrap().range.start, chunk.last().unwrap().range.end),
+                        ByteRange::new(
+                            chunk.first().unwrap().range.start,
+                            chunk.last().unwrap().range.end,
+                        ),
                         chunk,
                     ));
                     idx = close_idx + 1;
@@ -437,7 +487,10 @@ impl<'a> ClauseBuilder<'a> {
                         end += 1;
                         break;
                     }
-                    if matches!(core[end].selmaho.as_str(), "CU" | "FA" | "LE" | "KOhA" | "VAU" | "SE") {
+                    if matches!(
+                        core[end].selmaho.as_str(),
+                        "CU" | "FA" | "LE" | "KOhA" | "VAU" | "SE"
+                    ) {
                         break;
                     }
                     if core[end].selmaho == "BRIVLA" && end > idx + 1 {
@@ -454,7 +507,11 @@ impl<'a> ClauseBuilder<'a> {
                     chunk.push(fw);
                 }
                 chunk.extend_from_slice(&core[idx..end]);
-                let label = chunk.iter().map(|x| x.surface.as_str()).collect::<Vec<_>>().join(" ");
+                let label = chunk
+                    .iter()
+                    .map(|x| x.surface.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 let r_end = chunk.last().unwrap().range.end;
                 if !has_explicit_ku {
                     chunk.push(JboWord {
@@ -478,7 +535,11 @@ impl<'a> ClauseBuilder<'a> {
                     chunk.push(fw);
                 }
                 chunk.push(w.clone());
-                let label = chunk.iter().map(|x| x.surface.as_str()).collect::<Vec<_>>().join(" ");
+                let label = chunk
+                    .iter()
+                    .map(|x| x.surface.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 terms_before.push((fa_slot, label, ByteRange::new(r_start, w.range.end), chunk));
                 idx += 1;
                 continue;
@@ -492,7 +553,15 @@ impl<'a> ClauseBuilder<'a> {
                 terms_before.first().unwrap().2.start,
                 terms_before.last().unwrap().2.end,
             );
-            let bh_id = self.alloc_node(Some(sent_id), "terms", None, Some("BH"), None, bh_range, false);
+            let bh_id = self.alloc_node(
+                Some(sent_id),
+                "terms",
+                None,
+                Some("BH"),
+                None,
+                bh_range,
+                false,
+            );
             self.attach_child(sent_id, bh_id);
             for (_, _, tr, words_chunk) in &terms_before {
                 self.emit_sumti_node(bh_id, *tr, words_chunk);
@@ -502,13 +571,32 @@ impl<'a> ClauseBuilder<'a> {
         // Emit CU (explicit or elided) + bridi-tail (`BT`).
         let mut s_pos = selbri_idx.unwrap_or(core.len());
         let has_explicit_cu = core.iter().any(|w| w.selmaho == "CU");
-        let cu_pos = core.get(s_pos.saturating_sub(1)).map(|w| w.range.end).unwrap_or(sent_range.start);
+        let cu_pos = core
+            .get(s_pos.saturating_sub(1))
+            .map(|w| w.range.end)
+            .unwrap_or(sent_range.start);
         if has_explicit_cu {
             let cu_w = core.iter().find(|w| w.selmaho == "CU").unwrap();
-            let cu_id = self.alloc_node(Some(sent_id), "CU", Some("CU"), None, Some(&cu_w.surface), cu_w.range, false);
+            let cu_id = self.alloc_node(
+                Some(sent_id),
+                "CU",
+                Some("CU"),
+                None,
+                Some(&cu_w.surface),
+                cu_w.range,
+                false,
+            );
             self.attach_child(sent_id, cu_id);
         } else {
-            let cu_id = self.alloc_node(Some(sent_id), "CU", Some("CU"), None, Some("CU"), ByteRange::new(cu_pos, cu_pos), true);
+            let cu_id = self.alloc_node(
+                Some(sent_id),
+                "CU",
+                Some("CU"),
+                None,
+                Some("CU"),
+                ByteRange::new(cu_pos, cu_pos),
+                true,
+            );
             self.attach_child(sent_id, cu_id);
         }
 
@@ -517,7 +605,15 @@ impl<'a> ClauseBuilder<'a> {
         }
 
         let bt_range = ByteRange::new(core[s_pos].range.start, core.last().unwrap().range.end);
-        let bt_id = self.alloc_node(Some(sent_id), "bridi_tail", None, Some("BT"), None, bt_range, false);
+        let bt_id = self.alloc_node(
+            Some(sent_id),
+            "bridi_tail",
+            None,
+            Some("BT"),
+            None,
+            bt_range,
+            false,
+        );
         self.attach_child(sent_id, bt_id);
 
         // Check SE conversion tags before selbri.
@@ -531,7 +627,15 @@ impl<'a> ClauseBuilder<'a> {
                 "xe" => Some(5),
                 _ => None,
             };
-            let sw = self.alloc_node(Some(bt_id), "SE", Some("SE"), None, Some(&se_w.surface), se_w.range, false);
+            let sw = self.alloc_node(
+                Some(bt_id),
+                "SE",
+                Some("SE"),
+                None,
+                Some(&se_w.surface),
+                se_w.range,
+                false,
+            );
             self.attach_child(bt_id, sw);
             s_pos += 1;
         }
@@ -563,7 +667,15 @@ impl<'a> ClauseBuilder<'a> {
             let w = &core[s_pos];
             if w.selmaho == "VAU" {
                 has_explicit_vau = true;
-                let vid = self.alloc_node(Some(bt_id), "VAU", Some("VAU"), None, Some(&w.surface), w.range, false);
+                let vid = self.alloc_node(
+                    Some(bt_id),
+                    "VAU",
+                    Some("VAU"),
+                    None,
+                    Some(&w.surface),
+                    w.range,
+                    false,
+                );
                 self.attach_child(bt_id, vid);
                 s_pos += 1;
                 continue;
@@ -596,7 +708,11 @@ impl<'a> ClauseBuilder<'a> {
                     chunk.push(fw);
                 }
                 chunk.extend_from_slice(&core[s_pos..end]);
-                let label = chunk.iter().map(|x| x.surface.as_str()).collect::<Vec<_>>().join(" ");
+                let label = chunk
+                    .iter()
+                    .map(|x| x.surface.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 let r_end = chunk.last().unwrap().range.end;
                 if !has_explicit_ku {
                     chunk.push(JboWord {
@@ -619,7 +735,11 @@ impl<'a> ClauseBuilder<'a> {
                 chunk.push(fw);
             }
             chunk.push(w.clone());
-            let label = chunk.iter().map(|x| x.surface.as_str()).collect::<Vec<_>>().join(" ");
+            let label = chunk
+                .iter()
+                .map(|x| x.surface.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
             tail_terms.push((fa_slot, label, ByteRange::new(r_start, w.range.end), chunk));
             s_pos += 1;
         }
@@ -630,7 +750,15 @@ impl<'a> ClauseBuilder<'a> {
 
         if !has_explicit_vau {
             let v_pos = core.last().unwrap().range.end;
-            let vid = self.alloc_node(Some(bt_id), "VAU", Some("VAU"), None, Some("VAU"), ByteRange::new(v_pos, v_pos), true);
+            let vid = self.alloc_node(
+                Some(bt_id),
+                "VAU",
+                Some("VAU"),
+                None,
+                Some("VAU"),
+                ByteRange::new(v_pos, v_pos),
+                true,
+            );
             self.attach_child(bt_id, vid);
         }
 
@@ -720,15 +848,24 @@ fn fa_place(s: &str) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use crate::peg_vm::PegGrammar;
-    use poc_markup::{parse_document, InputFormat};
+    use poc_markup::{InputFormat, parse_document};
 
     use super::*;
 
     #[test]
     fn zantufa_profile_merges_la_and_cmevla() {
-        assert_eq!(classify_lojban_word("la", LojbanGrammarProfile::ZantufaCompat).1, "LE");
-        assert_eq!(classify_lojban_word("bob", LojbanGrammarProfile::ZantufaCompat), ("BRIVLA", "BRIVLA"));
-        assert_eq!(classify_lojban_word("bob", LojbanGrammarProfile::CllStrict), ("CMEVLA", "CMEVLA"));
+        assert_eq!(
+            classify_lojban_word("la", LojbanGrammarProfile::ZantufaCompat).1,
+            "LE"
+        );
+        assert_eq!(
+            classify_lojban_word("bob", LojbanGrammarProfile::ZantufaCompat),
+            ("BRIVLA", "BRIVLA")
+        );
+        assert_eq!(
+            classify_lojban_word("bob", LojbanGrammarProfile::CllStrict),
+            ("CMEVLA", "CMEVLA")
+        );
     }
 
     #[test]
@@ -751,12 +888,23 @@ mod tests {
         let mut parsed = parse_document("x.txt", text, InputFormat::PlainText, LangCode::Jbo, "m");
         let (frames, diags) = analyze_lojban(&mut parsed.ir, LojbanGrammarProfile::ZantufaCompat);
         assert_eq!(frames.len(), 1);
-        assert!(frames[0].places.iter().any(|(slot, v)| *slot == 2 && v == "mi"));
+        assert!(
+            frames[0]
+                .places
+                .iter()
+                .any(|(slot, v)| *slot == 2 && v == "mi")
+        );
         assert!(frames[0].places.iter().any(|(slot, _)| *slot == 4));
         assert!(diags.is_empty());
 
         let bad_text = "mi fi do mlatu";
-        let mut bad = parse_document("bad.txt", bad_text, InputFormat::PlainText, LangCode::Jbo, "m");
+        let mut bad = parse_document(
+            "bad.txt",
+            bad_text,
+            InputFormat::PlainText,
+            LangCode::Jbo,
+            "m",
+        );
         let (_f2, d2) = analyze_lojban(&mut bad.ir, LojbanGrammarProfile::ZantufaCompat);
         assert!(d2.iter().any(|d| d.code.as_str() == "P04002"));
     }

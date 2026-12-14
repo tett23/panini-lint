@@ -1,0 +1,231 @@
+source	id	range	code	label	note
+aozora	001799	107458-107461	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	046613	36288-36291	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	051272	23537-23540	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	748458-748461	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	35127-35130	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	806488-806491	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	694382-694385	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	000195	6620-6623	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	000760	40796-40799	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	684077-684080	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	109076-109079	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	000977	65661-65664	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	051272	87781-87784	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	173805-173808	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	729424-729427	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	000977	54956-54959	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	177000-177003	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	176255-176258	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	002570	13933-13936	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	539047-539050	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	805893-805896	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001798	24074-24077	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	651170-651173	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	87980-87983	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	781654-781657	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	002570	13563-13566	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	178638-178641	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	697089-697092	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	805283-805286	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	786281-786284	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	002570	1666-1669	P02001	error	duplicated particle in the text
+aozora	051272	36997-37000	P02001	false-alarm	particle followed by a word starting with the same kana
+aozora	043848	258016-258019	P02001	false-alarm	particle followed by a word starting with the same kana
+aozora	043848	16056-16059	P02001	false-alarm	particle followed by a word starting with the same kana
+aozora	000798	13735-13738	P02001	false-alarm	particle followed by a word starting with the same kana
+aozora	046613	54380-54383	P02001	false-alarm	particle followed by a word starting with the same kana
+aozora	056666	2829-2832	P02001	false-alarm	particle followed by a word starting with the same kana
+aozora	001799	467111-467114	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	043859	416917-416920	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	603612-603615	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001725	42427-42430	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	675025-675028	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	458311-458314	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	000760	96771-96774	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	004533	3757-3760	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	046416	14503-14506	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	043848	367777-367780	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	004533	10935-10938	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	468897-468900	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	043848	355658-355661	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	000195	12361-12364	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	043859	178978-178981	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	004533	10887-10890	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	651890-651893	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	002174	8406-8409	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	459217-459220	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	004978	771-774	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	253214-253217	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	000342	97-100	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	043848	293107-293110	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	000229	172-175	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001799	215736-215739	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	000342	26065-26068	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	043859	116268-116271	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	001056	19929-19932	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	004975	11221-11224	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	000342	15326-15329	P02004	false-alarm	prh sample rule (window) is active by default
+aozora	051757	918-924	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	661568-661574	P02005	false-alarm	segmentation error
+aozora	001799	336426-336432	P02005	acceptable	long modifier distance in literary prose
+aozora	043859	80791-80797	P02005	false-alarm	segmentation error
+aozora	001799	336516-336522	P02005	acceptable	long modifier distance in literary prose
+aozora	001104	107047-107050	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	223454-223463	P02005	acceptable	long modifier distance in literary prose
+aozora	043848	256376-256382	P02005	acceptable	long modifier distance in literary prose
+aozora	001304	92143-92146	P02005	acceptable	long modifier distance in literary prose
+aozora	044722	3123-3129	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	785088-785094	P02005	false-alarm	segmentation error
+aozora	001798	43443-43446	P02005	acceptable	long modifier distance in literary prose
+aozora	000343	9205-9217	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	411616-411622	P02005	acceptable	long modifier distance in literary prose
+aozora	001798	7583-7595	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	718261-718267	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	260697-260706	P02005	acceptable	long modifier distance in literary prose
+aozora	053140	13089-13098	P02005	acceptable	long modifier distance in literary prose
+aozora	001715	1454-1460	P02005	acceptable	long modifier distance in literary prose
+aozora	051271	112193-112196	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	350218-350221	P02005	acceptable	long modifier distance in literary prose
+aozora	000760	28373-28379	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	291886-291892	P02005	acceptable	long modifier distance in literary prose
+aozora	000883	5952-5958	P02005	acceptable	long modifier distance in literary prose
+aozora	001799	465158-465170	P02005	acceptable	long modifier distance in literary prose
+aozora	002175	8504-8510	P02005	acceptable	long modifier distance in literary prose
+aozora	051272	45931-45940	P02005	acceptable	long modifier distance in literary prose
+aozora	046613	4011-4020	P02005	acceptable	long modifier distance in literary prose
+aozora	046613	58082-58088	P02005	acceptable	long modifier distance in literary prose
+aozora	001304	320365-320371	P02005	acceptable	long modifier distance in literary prose
+aozora	001721	12787-12799	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	000977	15008-15020	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	77617-77629	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	24505-24517	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	77653-77665	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	9050-9062	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	73275-73287	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	77902-77914	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	002518	77581-77593	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	000760	43036-43048	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	000760	2355-2367	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	000760	1338-1350	ja-usage/okurigana	acceptable	old okurigana 忙がしい
+aozora	051794	9597-9606	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	043859	117282-117291	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	051272	71471-71480	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000760	78944-78953	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000760	2307-2316	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	043859	224801-224810	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	046613	44148-44154	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001104	28946-28955	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	004486	8616-8625	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001104	24194-24203	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	053140	13867-13876	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	043859	381348-381357	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001798	26972-26978	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	051271	4142-4151	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000977	21098-21110	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	051774	665-674	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	002173	7311-7320	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000760	147312-147321	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000401	8660-8669	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	051272	47160-47166	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	051270	75577-75586	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001721	93571-93580	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	049521	4083-4092	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001798	4135-4144	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000786	6171-6186	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	043848	247370-247379	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000751	74498-74507	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	051270	34849-34855	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001304	186928-186937	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	000195	20172-20181	ja-usage/ra-nuki	false-alarm	ichidan verb whose stem ends in れ, or conditional れば
+aozora	001304	269760-269772	ja-usage/sa-ire	false-alarm	causative of godan 飛ばす is 飛ばさせる
+aozora	002173	1973-1976	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001798	32264-32270	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	043848	350817-350823	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	000977	3557-3563	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	000786	9221-9224	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	000340	16894-16900	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	004530	8578-8584	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	000977	59222-59228	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051270	55606-55609	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001304	29370-29373	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001304	284073-284076	ja-usage/style-mix	false-alarm	sentence end next to a quotation or attributive form
+aozora	051272	2647-2650	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001799	112464-112470	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	043848	228574-228580	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001797	24370-24376	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001797	24923-24929	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051271	67704-67710	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051271	3238-3244	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051811	7421-7430	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051272	78466-78475	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051271	26599-26605	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	002175	17100-17106	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001796	26835-26838	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	051271	47810-47816	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001304	88964-88967	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	000195	11739-11745	ja-usage/style-mix	false-alarm	sentence end next to a quotation or attributive form
+aozora	051271	37046-37052	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	044750	40813-40816	ja-usage/style-mix	false-alarm	sentence end next to a quotation or attributive form
+aozora	000760	39931-39937	ja-usage/style-mix	acceptable	intended mix of narration, speech or letter
+aozora	001304	63896-63899	ja-usage/style-mix	false-alarm	sentence end next to a quotation or attributive form
+gutenberg	43199	263043-263045	P03001	false-alarm	the word anæsthetics was split into an + æsthetics
+gutenberg	9823	146820-146822	P03001	acceptable	archaic an before h or u
+gutenberg	41139	495555-495557	P03001	acceptable	archaic an before h or u
+gutenberg	53085	238482-238484	P03001	false-alarm	silent h
+gutenberg	6800	1538446-1538448	P03001	false-alarm	u read as a vowel or /j/ handled wrongly
+gutenberg	24218	182677-182679	P03001	acceptable	archaic an before h or u
+gutenberg	35705	38393-38395	P03001	false-alarm	silent h
+gutenberg	45919	109826-109827	P03001	acceptable	dialect in speech
+gutenberg	9823	723403-723405	P03001	acceptable	archaic an before h or u
+gutenberg	47975	49054-49055	P03001	acceptable	dialect in speech
+gutenberg	4036	51236-51238	P03001	error	typo: an for on
+gutenberg	39666	463145-463147	P03001	false-alarm	æ is read as a vowel
+gutenberg	50975	46065-46066	P03001	false-alarm	one/once start with /w/
+gutenberg	9823	697946-697948	P03001	acceptable	archaic an before h or u
+gutenberg	6800	36854-36856	P03001	acceptable	archaic an before h or u
+gutenberg	6800	640808-640810	P03001	acceptable	archaic an before h or u
+gutenberg	48459	194856-194857	P03001	false-alarm	one/once start with /w/
+gutenberg	39111	242318-242320	P03001	false-alarm	silent h
+gutenberg	12689	18804-18805	P03001	false-alarm	u read as a vowel or /j/ handled wrongly
+gutenberg	577	222371-222373	P03001	acceptable	archaic an before h or u
+gutenberg	4062	184165-184167	P03001	false-alarm	German an
+gutenberg	45919	109965-109966	P03001	acceptable	dialect in speech
+gutenberg	42618	283704-283706	P03001	acceptable	archaic an before h or u
+gutenberg	48690	300124-300125	P03001	false-alarm	one/once start with /w/
+gutenberg	577	223153-223155	P03001	acceptable	archaic an before h or u
+gutenberg	6800	2940651-2940653	P03001	false-alarm	German an
+gutenberg	14191	266626-266628	P03001	false-alarm	letter F is read ef
+gutenberg	6800	2862650-2862651	P03001	false-alarm	one/once start with /w/
+gutenberg	6800	1088345-1088347	P03001	acceptable	archaic an before h or u
+gutenberg	1438	48260-48262	P03001	false-alarm	silent h
+gutenberg	23447	78710-78713	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	47087	7729-7732	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	155	235707-235710	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	4058	98261-98267	P03002	false-alarm	dream dreams are different words
+gutenberg	155	507182-507185	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	74662	158985-158988	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	38251	120091-120094	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	4057	164738-164741	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	68179	55140-55144	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	41178	282010-282013	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	42907	223856-223858	P03002	acceptable	transcriber note quoting the original error
+gutenberg	53263	301539-301542	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	28449	244233-244236	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	41139	625638-625641	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	35705	66037-66040	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	47087	25588-25592	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	52025	23301-23304	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	34738	109276-109279	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	48524	81853-81856	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	12734	211454-211459	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	37270	199783-199785	P03002	error	duplicated in
+gutenberg	6800	1318969-1318972	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	47087	87675-87678	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	53558	436300-436302	P03002	error	duplicated on
+gutenberg	35705	205612-205615	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	38251	120062-120065	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	12807	259904-259907	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	53558	525150-525153	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	58791	198389-198392	P03002	false-alarm	grammatical repetition (had had, that that, her her)
+gutenberg	155	29536-29539	P03002	false-alarm	grammatical repetition (had had, that that, her her)

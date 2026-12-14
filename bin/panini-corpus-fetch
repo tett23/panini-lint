@@ -1,0 +1,138 @@
+#!/bin/sh
+# Fetch the works in a list from bin/panini-corpus-select and convert them to UTF-8 plain text (docs/adr/0006).
+# Usage: panini-corpus-fetch aozora|gutenberg LIST.tsv OUT_DIR
+# Writes OUT_DIR/<ID>.txt, OUT_DIR/manifest.tsv, OUT_DIR/failures.tsv and keeps the raw files in OUT_DIR/raw/.
+# Exits 1 when any work failed, and 2 on bad arguments or an unreadable list.
+# Environment:
+#   PANINI_GUTENBERG_MIRROR  Gutenberg mirror base URL (default https://gutenberg.pglaf.org)
+#   PANINI_CORPUS_LOCAL      Directory to read raw files from (by base name) instead of the network (tests)
+set -eu
+
+usage() {
+  echo "usage: panini-corpus-fetch aozora|gutenberg LIST.tsv OUT_DIR" >&2
+  exit 2
+}
+
+[ "$#" -eq 3 ] || usage
+source=$1
+list=$2
+out=$3
+case "$source" in aozora|gutenberg) ;; *) usage ;; esac
+[ -f "$list" ] && [ -r "$list" ] || { echo "panini-corpus-fetch: cannot read $list" >&2; exit 2; }
+if [ -n "${PANINI_CORPUS_LOCAL:-}" ] && [ ! -d "$PANINI_CORPUS_LOCAL" ]; then
+  echo "panini-corpus-fetch: PANINI_CORPUS_LOCAL is not a directory: $PANINI_CORPUS_LOCAL" >&2
+  exit 2
+fi
+
+# sed and awk below match multibyte characters, so they need a UTF-8 locale.
+if locale -a 2>/dev/null | grep -q -i -x 'en_US\.utf-\{0,1\}8'; then
+  LC_ALL=en_US.UTF-8
+else
+  LC_ALL=C.UTF-8
+fi
+export LC_ALL
+
+mirror=${PANINI_GUTENBERG_MIRROR:-https://gutenberg.pglaf.org}
+mirror=${mirror%/}
+wait_s=2
+
+mkdir -p "$out/raw"
+manifest=$out/manifest.tsv
+[ -f "$manifest" ] || printf 'id\turl\tsha256\tfetched\n' > "$manifest"
+failures=$out/failures.tsv
+printf 'id\turl\treason\n' > "$failures"
+
+sha256() {
+  if command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d ' ' -f 1
+}
+
+# Download URL to FILE, or copy it from PANINI_CORPUS_LOCAL by its base name.
+download() {
+  if [ -n "${PANINI_CORPUS_LOCAL:-}" ]; then
+    cp "$PANINI_CORPUS_LOCAL/$(basename "$1")" "$2"
+  else
+    curl -fsSL --retry 3 --retry-delay "$wait_s" -A 'panini-lint-corpus-fetch' -o "$2" "$1"
+  fi
+}
+
+# Aozora Bunko: CP932 ruby text in a zip -> plain UTF-8 body.
+aozora_text() {
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/panini-fetch.XXXXXX")
+  if ! unzip -q -o "$1" -d "$tmp" > /dev/null 2>&1; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  txt=$(find "$tmp" -type f -name '*.txt' | sort | head -n 1)
+  if [ -z "$txt" ] || ! iconv -f CP932 -t UTF-8 "$txt" > "$tmp/utf8"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  tr -d '\r' < "$tmp/utf8" | awk '
+    # Drop the title block before the first dashed line and the notation legend up to the
+    # second one, then everything from the 底本： colophon on. Without dashed lines, keep
+    # everything before the colophon.
+    /^底本：/ { exit }
+    dashes < 2 && /^-------/ { dashes++; next }
+    dashes == 1 { next }
+    dashes == 0 { head[++nh] = $0; next }
+    { print }
+    END { if (dashes == 0) for (i = 1; i <= nh; i++) print head[i] }
+  ' | sed -e 's/《[^》]*》//g' -e 's/｜//g' -e 's/［＃[^］]*］//g'
+  rm -rf "$tmp"
+}
+
+# Project Gutenberg: CRLF -> LF, and keep the lines between the START and END markers.
+gutenberg_text() {
+  tr -d '\r' < "$1" | awk '
+    /^\*\*\* *END OF/ { exit }
+    started { print }
+    /^\*\*\* *START OF/ { started = 1 }
+  '
+}
+
+first=1
+awk -F '\t' 'NR > 1 && $1 != "" { print $1 "\t" $5 }' "$list" |
+  while IFS="$(printf '\t')" read -r id url; do
+    if [ -s "$out/$id.txt" ]; then
+      continue
+    fi
+    if [ "$source" = gutenberg ]; then
+      url=$mirror/cache/epub/$id/pg$id.txt
+    fi
+    raw=$out/raw/$(basename "$url")
+    if [ "$first" -eq 0 ] && [ -z "${PANINI_CORPUS_LOCAL:-}" ]; then
+      sleep "$wait_s"
+    fi
+    first=0
+    if ! download "$url" "$raw" 2> /dev/null; then
+      printf '%s\t%s\tdownload failed\n' "$id" "$url" >> "$failures"
+      rm -f "$raw"
+      continue
+    fi
+    if [ "$source" = aozora ]; then
+      aozora_text "$raw" > "$out/$id.txt.part" || :
+    else
+      gutenberg_text "$raw" > "$out/$id.txt.part" || :
+    fi
+    if [ ! -s "$out/$id.txt.part" ]; then
+      printf '%s\t%s\tempty text after conversion\n' "$id" "$url" >> "$failures"
+      rm -f "$out/$id.txt.part"
+      continue
+    fi
+    # In a UTF-8 locale "." matches only valid characters, so a line that does not match
+    # ".*" as a whole holds an invalid byte. (macOS iconv rejects some valid UTF-8 files.)
+    if grep -q -a -v -x '.*' "$out/$id.txt.part"; then
+      printf '%s\t%s\tinvalid UTF-8 after conversion\n' "$id" "$url" >> "$failures"
+      rm -f "$out/$id.txt.part"
+      continue
+    fi
+    mv "$out/$id.txt.part" "$out/$id.txt"
+    printf '%s\t%s\t%s\t%s\n' "$id" "$url" "$(sha256 "$raw")" "$(date -u +%Y-%m-%d)" >> "$manifest"
+  done
+
+count=$(find "$out" -maxdepth 1 -name '*.txt' | wc -l | tr -d ' ')
+echo "panini-corpus-fetch: $count texts in $out" >&2
+if [ "$(wc -l < "$failures")" -gt 1 ]; then
+  echo "panini-corpus-fetch: failures listed in $failures" >&2
+  exit 1
+fi

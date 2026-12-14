@@ -15,12 +15,11 @@ use alloc::vec::Vec;
 use crate::sys_dict::{CompiledSystemDict, SysDictHit};
 
 use poc_core::diag::{Diagnostic, DiagnosticCode, Severity};
-use poc_core::hash::{hex_digest, Sha256};
-use poc_core::ir::{
-    Authorship, DepEdge, DocumentIr, LangCode, PosCategory, SpanKind, Token,
-};
+use poc_core::hash::{Sha256, hex_digest};
+use poc_core::ir::{Authorship, DepEdge, DocumentIr, LangCode, PosCategory, SpanKind, Token};
 use poc_core::placeholder::PlaceholderKind;
 use poc_core::span::ByteRange;
+use poc_core::trace::{self, NoTrace, TraceDecision, TraceSink};
 use poc_core::vm::{
     PrhRule, ScopePolicy, TokenMatcher, TokenPairGuard, TokenSequenceRule, UnifiedMatchVm,
 };
@@ -87,109 +86,809 @@ impl JaDictionaryStack {
             add("も", PosCategory::Particle, "助詞-係助詞", "も", "*", -4800),
             add("の", PosCategory::Particle, "助詞-連体化", "の", "*", -3360),
             // Auxiliaries & copula
-            add("だ", PosCategory::AuxiliaryVerb, "助動詞", "だ", "終止形", -5733),
-            add("である", PosCategory::AuxiliaryVerb, "助動詞", "である", "終止形", -5800),
-            add("です", PosCategory::AuxiliaryVerb, "助動詞", "です", "終止形", -5620),
-            add("ます", PosCategory::AuxiliaryVerb, "助動詞", "ます", "終止形", -5620),
-            add("れ", PosCategory::AuxiliaryVerb, "助動詞", "れる", "連用形", -6200),
-            add("させ", PosCategory::AuxiliaryVerb, "助動詞", "させる", "連用形", -6200),
-            add("ませ", PosCategory::AuxiliaryVerb, "助動詞", "ます", "未然形", -6200),
-            add("まし", PosCategory::AuxiliaryVerb, "助動詞", "ます", "連用形", -6200),
-            add("でし", PosCategory::AuxiliaryVerb, "助動詞", "です", "連用形", -6200),
-            add("ん", PosCategory::AuxiliaryVerb, "助動詞", "ぬ", "終止形", -6800),
-            add("られる", PosCategory::AuxiliaryVerb, "助動詞", "られる", "終止形", -6000),
-            add("れる", PosCategory::AuxiliaryVerb, "助動詞", "れる", "終止形", -6100),
-            add("させる", PosCategory::AuxiliaryVerb, "助動詞", "させる", "終止形", -6200),
+            add(
+                "だ",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "だ",
+                "終止形",
+                -5733,
+            ),
+            add(
+                "である",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "である",
+                "終止形",
+                -5800,
+            ),
+            add(
+                "です",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "です",
+                "終止形",
+                -5620,
+            ),
+            add(
+                "ます",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "ます",
+                "終止形",
+                -5620,
+            ),
+            add(
+                "れ",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "れる",
+                "連用形",
+                -6200,
+            ),
+            add(
+                "させ",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "させる",
+                "連用形",
+                -6200,
+            ),
+            add(
+                "ませ",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "ます",
+                "未然形",
+                -6200,
+            ),
+            add(
+                "まし",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "ます",
+                "連用形",
+                -6200,
+            ),
+            add(
+                "でし",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "です",
+                "連用形",
+                -6200,
+            ),
+            add(
+                "ん",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "ぬ",
+                "終止形",
+                -6800,
+            ),
+            add(
+                "られる",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "られる",
+                "終止形",
+                -6000,
+            ),
+            add(
+                "れる",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "れる",
+                "終止形",
+                -6100,
+            ),
+            add(
+                "させる",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "させる",
+                "終止形",
+                -6200,
+            ),
             // Verbs & nouns
-            add("胸", PosCategory::NounGeneral, "名詞-普通名詞-一般", "胸", "*", -3764),
-            add("同時", PosCategory::NounGeneral, "名詞-普通名詞-一般", "同時", "*", -4612),
-            add("日和", PosCategory::NounGeneral, "名詞-普通名詞-一般", "日和", "*", -5822),
-            add("ただ", PosCategory::NounGeneral, "名詞-普通名詞-一般", "只", "*", -5631),
-            add("楽しま", PosCategory::Verb, "動詞-一般", "楽しむ", "未然形", -9263),
-            add("せる", PosCategory::AuxiliaryVerb, "助動詞", "せる", "連体形", -9641),
-            add("こんな", PosCategory::NounGeneral, "連体詞", "こんな", "*", -6364),
-            add("思え", PosCategory::Verb, "動詞-一般", "思える", "未然形", -8199),
-            add("なかっ", PosCategory::Adjective, "形容詞-非自立可能", "ない", "連用形", -6923),
-            add("顔", PosCategory::NounGeneral, "名詞-普通名詞-一般", "顔", "*", -6366),
-            add("うずめ", PosCategory::Verb, "動詞-一般", "うずめる", "連用形", -11413),
-            add("撫でる", PosCategory::Verb, "動詞-一般", "撫でる", "連体形", -9620),
-            add("たび", PosCategory::NounGeneral, "名詞-普通名詞-助数詞可能", "度", "*", -5632),
-            add("肩", PosCategory::NounGeneral, "名詞-普通名詞-一般", "肩", "*", -7913),
-            add("震わせ", PosCategory::Verb, "動詞-一般", "震わせる", "連用形", -8839),
-            add("曖昧", PosCategory::Adjective, "形状詞-一般", "曖昧", "*", -7793),
-            add("な", PosCategory::AuxiliaryVerb, "助動詞", "だ", "連体形", -6908),
-            add("声", PosCategory::NounGeneral, "名詞-普通名詞-一般", "声", "*", -5450),
-            add("漏らし", PosCategory::Verb, "動詞-一般", "漏らす", "連用形", -8963),
-            add("先輩", PosCategory::NounGeneral, "名詞-普通名詞-一般", "先輩", "*", -6739),
-            add("急", PosCategory::NounGeneral, "名詞-普通名詞-形状詞可能", "急", "*", -6652),
-            add("冷静", PosCategory::NounGeneral, "名詞-普通名詞-形状詞可能", "冷静", "*", -7249),
-            add("になっ", PosCategory::Verb, "動詞-一般", "になう", "連用形", -12628),
-            add("た", PosCategory::AuxiliaryVerb, "助動詞", "た", "連体形", -7738),
-            add("みたい", PosCategory::Adjective, "形状詞-助動詞語幹", "みたい", "*", -6882),
-            add("て", PosCategory::Particle, "助詞-接続助詞", "て", "*", -6139),
-            add("けど", PosCategory::Particle, "助詞-接続助詞", "けれど", "*", -6902),
-            add("する", PosCategory::Verb, "動詞-サ変", "する", "終止形", -5200),
-            add("いう", PosCategory::Verb, "動詞-一般", "いう", "連体形", -5928),
+            add(
+                "胸",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "胸",
+                "*",
+                -3764,
+            ),
+            add(
+                "同時",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "同時",
+                "*",
+                -4612,
+            ),
+            add(
+                "日和",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "日和",
+                "*",
+                -5822,
+            ),
+            add(
+                "ただ",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "只",
+                "*",
+                -5631,
+            ),
+            add(
+                "楽しま",
+                PosCategory::Verb,
+                "動詞-一般",
+                "楽しむ",
+                "未然形",
+                -9263,
+            ),
+            add(
+                "せる",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "せる",
+                "連体形",
+                -9641,
+            ),
+            add(
+                "こんな",
+                PosCategory::NounGeneral,
+                "連体詞",
+                "こんな",
+                "*",
+                -6364,
+            ),
+            add(
+                "思え",
+                PosCategory::Verb,
+                "動詞-一般",
+                "思える",
+                "未然形",
+                -8199,
+            ),
+            add(
+                "なかっ",
+                PosCategory::Adjective,
+                "形容詞-非自立可能",
+                "ない",
+                "連用形",
+                -6923,
+            ),
+            add(
+                "顔",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "顔",
+                "*",
+                -6366,
+            ),
+            add(
+                "うずめ",
+                PosCategory::Verb,
+                "動詞-一般",
+                "うずめる",
+                "連用形",
+                -11413,
+            ),
+            add(
+                "撫でる",
+                PosCategory::Verb,
+                "動詞-一般",
+                "撫でる",
+                "連体形",
+                -9620,
+            ),
+            add(
+                "たび",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-助数詞可能",
+                "度",
+                "*",
+                -5632,
+            ),
+            add(
+                "肩",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "肩",
+                "*",
+                -7913,
+            ),
+            add(
+                "震わせ",
+                PosCategory::Verb,
+                "動詞-一般",
+                "震わせる",
+                "連用形",
+                -8839,
+            ),
+            add(
+                "曖昧",
+                PosCategory::Adjective,
+                "形状詞-一般",
+                "曖昧",
+                "*",
+                -7793,
+            ),
+            add(
+                "な",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "だ",
+                "連体形",
+                -6908,
+            ),
+            add(
+                "声",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "声",
+                "*",
+                -5450,
+            ),
+            add(
+                "漏らし",
+                PosCategory::Verb,
+                "動詞-一般",
+                "漏らす",
+                "連用形",
+                -8963,
+            ),
+            add(
+                "先輩",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "先輩",
+                "*",
+                -6739,
+            ),
+            add(
+                "急",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-形状詞可能",
+                "急",
+                "*",
+                -6652,
+            ),
+            add(
+                "冷静",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-形状詞可能",
+                "冷静",
+                "*",
+                -7249,
+            ),
+            add(
+                "になっ",
+                PosCategory::Verb,
+                "動詞-一般",
+                "になう",
+                "連用形",
+                -12628,
+            ),
+            add(
+                "た",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "た",
+                "連体形",
+                -7738,
+            ),
+            add(
+                "みたい",
+                PosCategory::Adjective,
+                "形状詞-助動詞語幹",
+                "みたい",
+                "*",
+                -6882,
+            ),
+            add(
+                "て",
+                PosCategory::Particle,
+                "助詞-接続助詞",
+                "て",
+                "*",
+                -6139,
+            ),
+            add(
+                "けど",
+                PosCategory::Particle,
+                "助詞-接続助詞",
+                "けれど",
+                "*",
+                -6902,
+            ),
+            add(
+                "する",
+                PosCategory::Verb,
+                "動詞-サ変",
+                "する",
+                "終止形",
+                -5200,
+            ),
+            add(
+                "いう",
+                PosCategory::Verb,
+                "動詞-一般",
+                "いう",
+                "連体形",
+                -5928,
+            ),
             add("そう", PosCategory::NounGeneral, "副詞", "そう", "*", -4066),
-            add("そんな", PosCategory::NounGeneral, "連体詞", "そんな", "*", -6523),
-            add("真似", PosCategory::NounGeneral, "名詞-普通名詞-サ変可能", "真似", "*", -6435),
-            add("真似事", PosCategory::NounGeneral, "名詞-普通名詞-一般", "真似事", "*", -7861),
-            add("東京", PosCategory::NounProper, "名詞-固有名詞-地名", "東京", "*", -2816),
-            add("述べる", PosCategory::Verb, "動詞-一段", "述べる", "終止形", -6800),
-            add("食べ", PosCategory::Verb, "動詞-一段", "食べる", "連用形", -7100),
-            add("食べれ", PosCategory::Verb, "動詞-一段-ら抜き候補", "食べれる", "連用形", -9100),
-            add("来", PosCategory::Verb, "動詞-カ変", "来る", "未然形", -7300),
-            add("見", PosCategory::Verb, "動詞-一段", "見る", "連用形", -7600),
-            add("見る", PosCategory::Verb, "動詞-一段", "見る", "終止形", -6200),
-            add("見れる", PosCategory::Verb, "動詞-一段-ら抜き候補", "見れる", "終止形", -9108),
-            add("食べれる", PosCategory::Verb, "動詞-一段-ら抜き候補", "食べれる", "終止形", -9200),
-            add("食べられる", PosCategory::Verb, "動詞-一段", "食べる", "可能終止", -6800),
-            add("書く", PosCategory::Verb, "動詞-五段", "書く", "終止形", -6800),
-            add("書か", PosCategory::Verb, "動詞-五段", "書く", "未然形", -7200),
-            add("書かさ", PosCategory::Verb, "動詞-五段-さ入れ候補", "書かす", "未然形", -11128),
-            add("読ま", PosCategory::Verb, "動詞-五段", "読む", "未然形", -7200),
-            add("読む", PosCategory::Verb, "動詞-五段", "読む", "終止形", -6600),
-            add("漢字", PosCategory::NounGeneral, "名詞-一般", "漢字", "*", -6000),
-            add("語", PosCategory::NounGeneral, "名詞-一般", "語", "*", -6200),
-            add("言葉", PosCategory::NounGeneral, "名詞-一般", "言葉", "*", -6000),
-            add("第", PosCategory::NounNumeral, "接頭詞-数接続", "第", "*", -5800),
-            add("版", PosCategory::Counter, "名詞-接尾-助数詞", "版", "*", -5900),
-            add("年", PosCategory::Counter, "名詞-接尾-助数詞", "年", "*", -5800),
-            add("章", PosCategory::Counter, "名詞-接尾-助数詞", "章", "*", -5900),
-            add("今日", PosCategory::NounGeneral, "名詞-副詞可能", "今日", "*", -6000),
-            add("私", PosCategory::NounGeneral, "名詞-代名詞", "私", "*", -5900),
-            add("わたし", PosCategory::NounGeneral, "名詞-代名詞", "わたし", "*", -8155),
-            add("わたしたち", PosCategory::NounGeneral, "名詞-代名詞", "わたしたち", "*", -6500),
-            add("たち", PosCategory::NounGeneral, "名詞-接尾-人名", "たち", "*", -6200),
-            add("こと", PosCategory::NounGeneral, "名詞-非自立-一般", "こと", "*", -3493),
-            add("もの", PosCategory::NounGeneral, "名詞-非自立-一般", "もの", "*", -5199),
-            add("とき", PosCategory::NounGeneral, "名詞-非自立-副詞可能", "とき", "*", -5600),
-            add("ところ", PosCategory::NounGeneral, "名詞-非自立-一般", "ところ", "*", -5600),
-            add("ため", PosCategory::NounGeneral, "名詞-非自立-副詞可能", "ため", "*", -5600),
-            add("だけ", PosCategory::Particle, "助詞-副助詞", "だけ", "*", -5947),
-            add("ない", PosCategory::AuxiliaryVerb, "助動詞", "ない", "終止形", -5855),
-            add("いる", PosCategory::Verb, "動詞-非自立", "いる", "終止形", -6000),
-            add("ある", PosCategory::Verb, "動詞-自立", "ある", "終止形", -6000),
-            add("なる", PosCategory::Verb, "動詞-自立", "なる", "終止形", -6000),
-            add("できる", PosCategory::Verb, "動詞-自立", "できる", "終止形", -5900),
-            add("映る", PosCategory::Verb, "動詞-五段", "映る", "終止形", -9786),
-            add("鏡", PosCategory::NounGeneral, "名詞-一般", "鏡", "*", -7000),
-            add("猫", PosCategory::NounGeneral, "名詞-一般", "猫", "*", -6000),
-            add("青い", PosCategory::Adjective, "形容詞-自立", "青い", "終止形", -7200),
-            add("高い", PosCategory::Adjective, "形容詞-自立", "高い", "終止形", -7200),
-            add("可愛い", PosCategory::Adjective, "形容詞-自立", "可愛い", "連体形", -7207),
-            add("かわいい", PosCategory::Adjective, "形容詞-自立", "かわいい", "連体形", -9055),
-            add("小さい", PosCategory::Adjective, "形容詞-自立", "小さい", "連体形", -8677),
-            add("大きい", PosCategory::Adjective, "形容詞-自立", "大きい", "連体形", -7200),
-            add("好き", PosCategory::Adjective, "名詞-形容動詞語幹", "好き", "*", -6503),
-            add("女の子", PosCategory::NounGeneral, "名詞-一般", "女の子", "*", -5731),
-            add("男の子", PosCategory::NounGeneral, "名詞-一般", "男の子", "*", -6200),
-            add("空", PosCategory::NounGeneral, "名詞-一般", "空", "*", -6800),
-            add("非常", PosCategory::NounGeneral, "名詞-形容動詞語幹", "非常", "*", -7200),
+            add(
+                "そんな",
+                PosCategory::NounGeneral,
+                "連体詞",
+                "そんな",
+                "*",
+                -6523,
+            ),
+            add(
+                "真似",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-サ変可能",
+                "真似",
+                "*",
+                -6435,
+            ),
+            add(
+                "真似事",
+                PosCategory::NounGeneral,
+                "名詞-普通名詞-一般",
+                "真似事",
+                "*",
+                -7861,
+            ),
+            add(
+                "東京",
+                PosCategory::NounProper,
+                "名詞-固有名詞-地名",
+                "東京",
+                "*",
+                -2816,
+            ),
+            add(
+                "述べる",
+                PosCategory::Verb,
+                "動詞-一段",
+                "述べる",
+                "終止形",
+                -6800,
+            ),
+            add(
+                "食べ",
+                PosCategory::Verb,
+                "動詞-一段",
+                "食べる",
+                "連用形",
+                -7100,
+            ),
+            add(
+                "食べれ",
+                PosCategory::Verb,
+                "動詞-一段-ら抜き候補",
+                "食べれる",
+                "連用形",
+                -9100,
+            ),
+            add(
+                "来",
+                PosCategory::Verb,
+                "動詞-カ変",
+                "来る",
+                "未然形",
+                -7300,
+            ),
+            add(
+                "見",
+                PosCategory::Verb,
+                "動詞-一段",
+                "見る",
+                "連用形",
+                -7600,
+            ),
+            add(
+                "見る",
+                PosCategory::Verb,
+                "動詞-一段",
+                "見る",
+                "終止形",
+                -6200,
+            ),
+            add(
+                "見れる",
+                PosCategory::Verb,
+                "動詞-一段-ら抜き候補",
+                "見れる",
+                "終止形",
+                -9108,
+            ),
+            add(
+                "食べれる",
+                PosCategory::Verb,
+                "動詞-一段-ら抜き候補",
+                "食べれる",
+                "終止形",
+                -9200,
+            ),
+            add(
+                "食べられる",
+                PosCategory::Verb,
+                "動詞-一段",
+                "食べる",
+                "可能終止",
+                -6800,
+            ),
+            add(
+                "書く",
+                PosCategory::Verb,
+                "動詞-五段",
+                "書く",
+                "終止形",
+                -6800,
+            ),
+            add(
+                "書か",
+                PosCategory::Verb,
+                "動詞-五段",
+                "書く",
+                "未然形",
+                -7200,
+            ),
+            add(
+                "書かさ",
+                PosCategory::Verb,
+                "動詞-五段-さ入れ候補",
+                "書かす",
+                "未然形",
+                -11128,
+            ),
+            add(
+                "読ま",
+                PosCategory::Verb,
+                "動詞-五段",
+                "読む",
+                "未然形",
+                -7200,
+            ),
+            add(
+                "読む",
+                PosCategory::Verb,
+                "動詞-五段",
+                "読む",
+                "終止形",
+                -6600,
+            ),
+            add(
+                "漢字",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "漢字",
+                "*",
+                -6000,
+            ),
+            add(
+                "語",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "語",
+                "*",
+                -6200,
+            ),
+            add(
+                "言葉",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "言葉",
+                "*",
+                -6000,
+            ),
+            add(
+                "第",
+                PosCategory::NounNumeral,
+                "接頭詞-数接続",
+                "第",
+                "*",
+                -5800,
+            ),
+            add(
+                "版",
+                PosCategory::Counter,
+                "名詞-接尾-助数詞",
+                "版",
+                "*",
+                -5900,
+            ),
+            add(
+                "年",
+                PosCategory::Counter,
+                "名詞-接尾-助数詞",
+                "年",
+                "*",
+                -5800,
+            ),
+            add(
+                "章",
+                PosCategory::Counter,
+                "名詞-接尾-助数詞",
+                "章",
+                "*",
+                -5900,
+            ),
+            add(
+                "今日",
+                PosCategory::NounGeneral,
+                "名詞-副詞可能",
+                "今日",
+                "*",
+                -6000,
+            ),
+            add(
+                "私",
+                PosCategory::NounGeneral,
+                "名詞-代名詞",
+                "私",
+                "*",
+                -5900,
+            ),
+            add(
+                "わたし",
+                PosCategory::NounGeneral,
+                "名詞-代名詞",
+                "わたし",
+                "*",
+                -8155,
+            ),
+            add(
+                "わたしたち",
+                PosCategory::NounGeneral,
+                "名詞-代名詞",
+                "わたしたち",
+                "*",
+                -6500,
+            ),
+            add(
+                "たち",
+                PosCategory::NounGeneral,
+                "名詞-接尾-人名",
+                "たち",
+                "*",
+                -6200,
+            ),
+            add(
+                "こと",
+                PosCategory::NounGeneral,
+                "名詞-非自立-一般",
+                "こと",
+                "*",
+                -3493,
+            ),
+            add(
+                "もの",
+                PosCategory::NounGeneral,
+                "名詞-非自立-一般",
+                "もの",
+                "*",
+                -5199,
+            ),
+            add(
+                "とき",
+                PosCategory::NounGeneral,
+                "名詞-非自立-副詞可能",
+                "とき",
+                "*",
+                -5600,
+            ),
+            add(
+                "ところ",
+                PosCategory::NounGeneral,
+                "名詞-非自立-一般",
+                "ところ",
+                "*",
+                -5600,
+            ),
+            add(
+                "ため",
+                PosCategory::NounGeneral,
+                "名詞-非自立-副詞可能",
+                "ため",
+                "*",
+                -5600,
+            ),
+            add(
+                "だけ",
+                PosCategory::Particle,
+                "助詞-副助詞",
+                "だけ",
+                "*",
+                -5947,
+            ),
+            add(
+                "ない",
+                PosCategory::AuxiliaryVerb,
+                "助動詞",
+                "ない",
+                "終止形",
+                -5855,
+            ),
+            add(
+                "いる",
+                PosCategory::Verb,
+                "動詞-非自立",
+                "いる",
+                "終止形",
+                -6000,
+            ),
+            add(
+                "ある",
+                PosCategory::Verb,
+                "動詞-自立",
+                "ある",
+                "終止形",
+                -6000,
+            ),
+            add(
+                "なる",
+                PosCategory::Verb,
+                "動詞-自立",
+                "なる",
+                "終止形",
+                -6000,
+            ),
+            add(
+                "できる",
+                PosCategory::Verb,
+                "動詞-自立",
+                "できる",
+                "終止形",
+                -5900,
+            ),
+            add(
+                "映る",
+                PosCategory::Verb,
+                "動詞-五段",
+                "映る",
+                "終止形",
+                -9786,
+            ),
+            add(
+                "鏡",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "鏡",
+                "*",
+                -7000,
+            ),
+            add(
+                "猫",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "猫",
+                "*",
+                -6000,
+            ),
+            add(
+                "青い",
+                PosCategory::Adjective,
+                "形容詞-自立",
+                "青い",
+                "終止形",
+                -7200,
+            ),
+            add(
+                "高い",
+                PosCategory::Adjective,
+                "形容詞-自立",
+                "高い",
+                "終止形",
+                -7200,
+            ),
+            add(
+                "可愛い",
+                PosCategory::Adjective,
+                "形容詞-自立",
+                "可愛い",
+                "連体形",
+                -7207,
+            ),
+            add(
+                "かわいい",
+                PosCategory::Adjective,
+                "形容詞-自立",
+                "かわいい",
+                "連体形",
+                -9055,
+            ),
+            add(
+                "小さい",
+                PosCategory::Adjective,
+                "形容詞-自立",
+                "小さい",
+                "連体形",
+                -8677,
+            ),
+            add(
+                "大きい",
+                PosCategory::Adjective,
+                "形容詞-自立",
+                "大きい",
+                "連体形",
+                -7200,
+            ),
+            add(
+                "好き",
+                PosCategory::Adjective,
+                "名詞-形容動詞語幹",
+                "好き",
+                "*",
+                -6503,
+            ),
+            add(
+                "女の子",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "女の子",
+                "*",
+                -5731,
+            ),
+            add(
+                "男の子",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "男の子",
+                "*",
+                -6200,
+            ),
+            add(
+                "空",
+                PosCategory::NounGeneral,
+                "名詞-一般",
+                "空",
+                "*",
+                -6800,
+            ),
+            add(
+                "非常",
+                PosCategory::NounGeneral,
+                "名詞-形容動詞語幹",
+                "非常",
+                "*",
+                -7200,
+            ),
             add("に", PosCategory::Particle, "助詞-副詞化", "に", "*", -5800),
-            add("非常に", PosCategory::NounGeneral, "副詞-一般", "非常に", "*", -6200),
-            add("大きな", PosCategory::NounGeneral, "連体詞", "大きな", "*", -6500),
-            add("きれいな", PosCategory::NounGeneral, "連体詞", "きれいな", "*", -6500),
+            add(
+                "非常に",
+                PosCategory::NounGeneral,
+                "副詞-一般",
+                "非常に",
+                "*",
+                -6200,
+            ),
+            add(
+                "大きな",
+                PosCategory::NounGeneral,
+                "連体詞",
+                "大きな",
+                "*",
+                -6500,
+            ),
+            add(
+                "きれいな",
+                PosCategory::NounGeneral,
+                "連体詞",
+                "きれいな",
+                "*",
+                -6500,
+            ),
             // Punctuation
             add("。", PosCategory::Symbol, "記号-句点", "。", "*", -1000),
             add("、", PosCategory::Symbol, "記号-読点", "、", "*", -1000),
@@ -212,12 +911,16 @@ impl JaDictionaryStack {
         if let Some(compiled) = &self.compiled_system {
             let mut hits = Vec::new();
             compiled.lookup_prefixes(surface, &mut hits);
-            return hits.into_iter()
-                .filter(|e| e.surface == surface && e.pos == PosCategory::Verb && accepts(e.conj_form))
+            return hits
+                .into_iter()
+                .filter(|e| {
+                    e.surface == surface && e.pos == PosCategory::Verb && accepts(e.conj_form)
+                })
                 .max_by_key(|e| e.score_milli)
                 .map(|e| e.lemma);
         }
-        self.system.iter()
+        self.system
+            .iter()
             .filter(|e| e.surface == surface && e.pos == PosCategory::Verb && accepts(&e.conj_form))
             .max_by_key(|e| e.unigram_milli)
             .map(|e| e.lemma.as_str())
@@ -305,7 +1008,11 @@ impl JaModelWeights {
                 }
             }
             for sent in &doc.sentences {
-                if !train_span.get(sent.span_id as usize).copied().unwrap_or(false) {
+                if !train_span
+                    .get(sent.span_id as usize)
+                    .copied()
+                    .unwrap_or(false)
+                {
                     continue;
                 }
                 let Some(sent_tokens) = by_sent.get(sent.id as usize) else {
@@ -368,11 +1075,7 @@ impl JaModelWeights {
 }
 
 fn int_log2(n: u32) -> u32 {
-    if n <= 1 {
-        0
-    } else {
-        31 - n.leading_zeros()
-    }
+    if n <= 1 { 0 } else { 31 - n.leading_zeros() }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,6 +1098,16 @@ pub fn analyze_japanese(
     dict: &JaDictionaryStack,
     model: &JaModelWeights,
 ) -> (JaMirrorStats, Vec<Diagnostic>) {
+    analyze_japanese_traced(ir, dict, model, &mut NoTrace)
+}
+
+/// Like [`analyze_japanese`], recording `P02006` decisions in `sink`.
+pub fn analyze_japanese_traced<S: TraceSink>(
+    ir: &mut DocumentIr,
+    dict: &JaDictionaryStack,
+    model: &JaModelWeights,
+    sink: &mut S,
+) -> (JaMirrorStats, Vec<Diagnostic>) {
     ir.header.model_hash = model.model_hash();
     let mut stats = JaMirrorStats {
         sentence_count: 0,
@@ -414,7 +1127,8 @@ pub fn analyze_japanese(
     // Preallocate IR vectors proportionally on large documents (`1M`-char CI workloads).
     let est_tokens = ir.projection.projected.len() / 5;
     if ir.tokens.capacity() < est_tokens {
-        ir.tokens.reserve(est_tokens.saturating_sub(ir.tokens.len()));
+        ir.tokens
+            .reserve(est_tokens.saturating_sub(ir.tokens.len()));
     }
 
     // O(spans) lookup map from span_id -> (lang, kind)
@@ -498,6 +1212,8 @@ pub fn analyze_japanese(
                 score_milli: cand.score_milli,
                 hard_boundary: cand.hard_boundary,
                 placeholder_id: cand.placeholder_id,
+                norm: cand.norm,
+                reading: cand.reading,
             });
             next_tok_id += 1;
             stats.token_count += 1;
@@ -514,7 +1230,29 @@ pub fn analyze_japanese(
                 }
                 let pair_key = format!("{}\t{}", prev.surface, curr.surface);
                 let known_pair = model.bigram_bonus_milli.contains_key(&pair_key);
-                let rare_curr = curr.score_milli < -11_500 && !model.vocab_bonus_milli.contains_key(&curr.surface);
+                let known_word = model.vocab_bonus_milli.contains_key(&curr.surface);
+                let rare_curr = curr.score_milli < -11_500 && !known_word;
+                if curr.score_milli < -11_500 && kind != SpanKind::Quote {
+                    sink.decision(|| TraceDecision {
+                        rule: "P02006".into(),
+                        range: curr.source_range,
+                        sentence_id: Some(sent_id),
+                        outcome: if known_pair || known_word {
+                            "known"
+                        } else {
+                            "match"
+                        }
+                        .into(),
+                        evidence: trace::object([
+                            ("previous", prev.surface.as_str().into()),
+                            ("previous_range", prev.source_range.into()),
+                            ("current", curr.surface.as_str().into()),
+                            ("score_milli", i64::from(curr.score_milli).into()),
+                            ("pair_known", known_pair.into()),
+                            ("word_known", known_word.into()),
+                        ]),
+                    });
+                }
                 if !known_pair && rare_curr && kind != SpanKind::Quote {
                     stats.low_prob_transitions += 1;
                     extra_diags.push(Diagnostic {
@@ -552,6 +1290,8 @@ struct LatticeEdge<'a> {
     end: usize,
     entry_id: u32,
     is_dict: bool,
+    /// The edge comes from the compiled system dictionary (`entry_id` indexes it).
+    from_compiled: bool,
     surface: &'a str,
     lemma: &'a str,
     pos: PosCategory,
@@ -569,6 +1309,8 @@ struct LatticeEdge<'a> {
 }
 
 struct OwnedDecodedEdge {
+    norm: Option<String>,
+    reading: Option<String>,
     surface: String,
     lemma: String,
     pos: PosCategory,
@@ -636,6 +1378,7 @@ fn viterbi_decode_sentence<'a>(
             end: 0,
             entry_id: 0,
             is_dict: true,
+            from_compiled: false,
             surface: "",
             lemma: "",
             pos: PosCategory::Symbol,
@@ -687,6 +1430,7 @@ fn viterbi_decode_sentence<'a>(
                         end,
                         entry_id: 0,
                         is_dict: true,
+                        from_compiled: false,
                         surface: &sent[i..end],
                         lemma: ph.kind.pseudo_symbol(),
                         pos,
@@ -723,6 +1467,7 @@ fn viterbi_decode_sentence<'a>(
                             end,
                             entry_id: 50_000 + idx as u32,
                             is_dict: true,
+                            from_compiled: false,
                             surface: word.as_str(),
                             lemma: word.as_str(),
                             pos: PosCategory::NounProper,
@@ -756,7 +1501,11 @@ fn viterbi_decode_sentence<'a>(
                     && !entry_splits_ascii_word(sent, i, end)
                 {
                     let bonus = if has_vocab_bonus {
-                        model.vocab_bonus_milli.get(hit.surface).copied().unwrap_or(0)
+                        model
+                            .vocab_bonus_milli
+                            .get(hit.surface)
+                            .copied()
+                            .unwrap_or(0)
                     } else {
                         0
                     };
@@ -768,6 +1517,7 @@ fn viterbi_decode_sentence<'a>(
                             end,
                             entry_id: hit.entry_id,
                             is_dict: true,
+                            from_compiled: true,
                             surface: hit.surface,
                             lemma: hit.lemma,
                             pos: hit.pos,
@@ -813,6 +1563,7 @@ fn viterbi_decode_sentence<'a>(
                                 end,
                                 entry_id: entry.entry_id,
                                 is_dict: true,
+                                from_compiled: false,
                                 surface: &entry.surface,
                                 lemma: &entry.lemma,
                                 pos: entry.pos,
@@ -861,6 +1612,7 @@ fn viterbi_decode_sentence<'a>(
                             end,
                             entry_id: entry.entry_id,
                             is_dict: true,
+                            from_compiled: false,
                             surface: &entry.surface,
                             lemma: &entry.lemma,
                             pos: entry.pos,
@@ -891,17 +1643,61 @@ fn viterbi_decode_sentence<'a>(
         let single_pos = if ch.is_whitespace()
             || matches!(
                 ch,
-                '。' | '、' | '！' | '？' | '「' | '」' | '『' | '』' | '（' | '）' | '・' | '：'
-                    | '；' | '(' | ')' | '[' | ']' | '［' | '］' | '【' | '】' | '〈' | '〉'
-                    | '《' | '》' | '｛' | '｝' | '{' | '}' | '=' | '+' | '-' | '/' | '\\'
-                    | '<' | '>' | '~' | '^' | '_' | '#' | '*' | '&' | '@' | '%' | '$' | '|'
-            )
-        {
+                '。' | '、'
+                    | '！'
+                    | '？'
+                    | '「'
+                    | '」'
+                    | '『'
+                    | '』'
+                    | '（'
+                    | '）'
+                    | '・'
+                    | '：'
+                    | '；'
+                    | '('
+                    | ')'
+                    | '['
+                    | ']'
+                    | '［'
+                    | '］'
+                    | '【'
+                    | '】'
+                    | '〈'
+                    | '〉'
+                    | '《'
+                    | '》'
+                    | '｛'
+                    | '｝'
+                    | '{'
+                    | '}'
+                    | '='
+                    | '+'
+                    | '-'
+                    | '/'
+                    | '\\'
+                    | '<'
+                    | '>'
+                    | '~'
+                    | '^'
+                    | '_'
+                    | '#'
+                    | '*'
+                    | '&'
+                    | '@'
+                    | '%'
+                    | '$'
+                    | '|'
+            ) {
             PosCategory::Symbol
         } else {
             PosCategory::Unknown
         };
-        let unk_cls = if single_pos == PosCategory::Symbol { 0 } else { default_noun_cls };
+        let unk_cls = if single_pos == PosCategory::Symbol {
+            0
+        } else {
+            default_noun_cls
+        };
         push_arena_edge(
             &mut arena,
             &mut head_ending_at,
@@ -910,6 +1706,7 @@ fn viterbi_decode_sentence<'a>(
                 end: single_end,
                 entry_id: u32::MAX,
                 is_dict: false,
+                from_compiled: false,
                 surface: &rest[..ch_len],
                 lemma: &rest[..ch_len],
                 pos: single_pos,
@@ -919,7 +1716,11 @@ fn viterbi_decode_sentence<'a>(
                     base_proj_offset + i as u32,
                     base_proj_offset + single_end as u32,
                 ),
-                score_milli: if single_pos == PosCategory::Symbol { -1000 } else { -14_000 },
+                score_milli: if single_pos == PosCategory::Symbol {
+                    -1000
+                } else {
+                    -14_000
+                },
                 left_cls: unk_cls,
                 right_cls: unk_cls,
                 hard_boundary: false,
@@ -961,6 +1762,7 @@ fn viterbi_decode_sentence<'a>(
                         end,
                         entry_id: u32::MAX - 1,
                         is_dict: false,
+                        from_compiled: false,
                         surface: surf,
                         lemma: surf,
                         pos: PosCategory::Unknown,
@@ -1055,7 +1857,13 @@ fn viterbi_decode_sentence<'a>(
     let mut cur = best_end_idx;
     while cur != u32::MAX && cur != 0 {
         let e = &arena[cur as usize];
+        let (norm, reading) = match dict.compiled_system.as_deref() {
+            Some(sys) if e.from_compiled => sys.norm_reading(e.entry_id, e.surface),
+            _ => (None, None),
+        };
         path.push(OwnedDecodedEdge {
+            norm: norm.map(str::to_string),
+            reading: reading.map(str::to_string),
             surface: e.surface.to_string(),
             lemma: e.lemma.to_string(),
             pos: e.pos,
@@ -1108,7 +1916,13 @@ fn crosses_placeholder(
 
 fn transition_bonus(prev: PosCategory, curr: PosCategory) -> i64 {
     match (prev, curr) {
-        (PosCategory::NounGeneral | PosCategory::NounProper | PosCategory::NounNumeral | PosCategory::Unknown, PosCategory::Particle) => 800,
+        (
+            PosCategory::NounGeneral
+            | PosCategory::NounProper
+            | PosCategory::NounNumeral
+            | PosCategory::Unknown,
+            PosCategory::Particle,
+        ) => 800,
         (PosCategory::NounNumeral, PosCategory::Counter) => 1200,
         (PosCategory::Verb | PosCategory::Adjective, PosCategory::AuxiliaryVerb) => 900,
         (PosCategory::Particle, PosCategory::Verb | PosCategory::Adjective) => 400,
@@ -1124,7 +1938,9 @@ fn is_non_head_verb(tokens: &[Token], k: usize) -> bool {
     }
     // Compound postposition `と + し + て` (`関数として`): not a lexical predicate head.
     if tk.surface == "し"
-        && tokens.get(k.wrapping_sub(1)).is_some_and(|p| p.surface == "と")
+        && tokens
+            .get(k.wrapping_sub(1))
+            .is_some_and(|p| p.surface == "と")
         && tokens.get(k + 1).is_some_and(|n| n.surface == "て")
     {
         return true;
@@ -1145,11 +1961,17 @@ fn is_non_head_verb(tokens: &[Token], k: usize) -> bool {
 }
 
 fn is_open_paren(surface: &str) -> bool {
-    matches!(surface, "（" | "(" | "［" | "[" | "【" | "〈" | "《" | "｛" | "{")
+    matches!(
+        surface,
+        "（" | "(" | "［" | "[" | "【" | "〈" | "《" | "｛" | "{"
+    )
 }
 
 fn is_close_paren(surface: &str) -> bool {
-    matches!(surface, "）" | ")" | "］" | "]" | "】" | "〉" | "》" | "｝" | "}")
+    matches!(
+        surface,
+        "）" | ")" | "］" | "]" | "】" | "〉" | "》" | "｝" | "}"
+    )
 }
 
 fn compute_paren_depths(tokens: &[Token], start_idx: usize, end_idx: usize) -> Vec<u32> {
@@ -1265,7 +2087,10 @@ fn find_attributive_noun_head(
             }
             return best_noun;
         }
-        if tk.pos == PosCategory::Adjective || tk.pos_detail == "連体詞" || tk.pos_detail.starts_with("副詞") {
+        if tk.pos == PosCategory::Adjective
+            || tk.pos_detail == "連体詞"
+            || tk.pos_detail.starts_with("副詞")
+        {
             continue;
         }
         if matches!(
@@ -1376,7 +2201,9 @@ fn select_clause_head(
         .iter()
         .copied()
         .rev()
-        .find(|&i| at_depth0(i) && tokens[i].pos == PosCategory::Verb && !is_non_head_verb(tokens, i))
+        .find(|&i| {
+            at_depth0(i) && tokens[i].pos == PosCategory::Verb && !is_non_head_verb(tokens, i)
+        })
         .or_else(|| {
             content_indices
                 .iter()
@@ -1445,7 +2272,8 @@ fn is_ascii_identifier_token(tok: &Token) -> bool {
 }
 
 fn is_joined_ascii_identifier(tokens: &[Token], k: usize, prev_content_idx: usize) -> bool {
-    if !is_ascii_identifier_token(&tokens[k]) || !is_ascii_identifier_token(&tokens[prev_content_idx])
+    if !is_ascii_identifier_token(&tokens[k])
+        || !is_ascii_identifier_token(&tokens[prev_content_idx])
     {
         return false;
     }
@@ -1547,7 +2375,10 @@ fn bunsetsu_distance(
     let mut prev_unknown = false;
     let mut prev_content_tok: Option<usize> = None;
     let mut in_deeper_paren = false;
-    for &k in content_indices.iter().filter(|&&k| k > idx && k <= head_idx) {
+    for &k in content_indices
+        .iter()
+        .filter(|&&k| k > idx && k <= head_idx)
+    {
         if paren_depths[k - start_idx] > base_depth {
             if !in_deeper_paren {
                 dist += 1;
@@ -1564,8 +2395,8 @@ fn bunsetsu_distance(
             continue;
         }
         let is_unk = tok.pos == PosCategory::Unknown;
-        let merged_ident = prev_content_tok
-            .is_some_and(|pk| is_joined_ascii_identifier(tokens, k, pk));
+        let merged_ident =
+            prev_content_tok.is_some_and(|pk| is_joined_ascii_identifier(tokens, k, pk));
         if !merged_ident && !(is_unk && prev_unknown) {
             dist += 1;
         }
@@ -1587,8 +2418,8 @@ fn build_simple_deps(
     // Split sentence into clauses at top-level commas (`、`) so modifiers bind within their own clause.
     let mut clause_start = start_idx;
     for pos in start_idx..=end_idx {
-        let is_split = pos == end_idx
-            || (tokens[pos].surface == "、" && paren_depths[pos - start_idx] == 0);
+        let is_split =
+            pos == end_idx || (tokens[pos].surface == "、" && paren_depths[pos - start_idx] == 0);
         if !is_split {
             continue;
         }
@@ -1623,8 +2454,7 @@ fn build_simple_deps(
                         &paren_depths,
                     )
                     .filter(|_| idx_depth > 0)
-                    .or_else(|| clause_head.filter(|_| idx_depth == 0))
-                    else {
+                    .or_else(|| clause_head.filter(|_| idx_depth == 0)) else {
                         continue;
                     };
                     if idx >= target {
@@ -1641,8 +2471,7 @@ fn build_simple_deps(
                         start_idx,
                         &paren_depths,
                     )
-                    .or_else(|| clause_head.filter(|_| idx_depth == 0))
-                    else {
+                    .or_else(|| clause_head.filter(|_| idx_depth == 0)) else {
                         continue;
                     };
                     if idx >= target {
@@ -1664,8 +2493,7 @@ fn build_simple_deps(
                     start_idx,
                     &paren_depths,
                 )
-                .or_else(|| clause_head.filter(|_| idx_depth == 0))
-                else {
+                .or_else(|| clause_head.filter(|_| idx_depth == 0)) else {
                     continue;
                 };
                 if idx >= target || tokens[target].pos == PosCategory::Particle {
@@ -1683,7 +2511,10 @@ fn build_simple_deps(
                 }
                 let adj_direct = tokens
                     .get(idx + 1)
-                    .filter(|n| n.pos == PosCategory::Adjective && paren_depths[(idx + 1) - start_idx] == idx_depth)
+                    .filter(|n| {
+                        n.pos == PosCategory::Adjective
+                            && paren_depths[(idx + 1) - start_idx] == idx_depth
+                    })
                     .map(|_| idx + 1);
                 let Some(target) = adj_direct
                     .or_else(|| {
@@ -1724,8 +2555,7 @@ fn build_simple_deps(
                         start_idx,
                         &paren_depths,
                     )
-                    .or_else(|| clause_head.filter(|_| idx_depth == 0))
-                    else {
+                    .or_else(|| clause_head.filter(|_| idx_depth == 0)) else {
                         continue;
                     };
                     if idx >= target {
@@ -1874,7 +2704,7 @@ fn is_katakana(ch: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use poc_markup::{parse_document, InputFormat};
+    use poc_markup::{InputFormat, parse_document};
 
     use super::*;
 
@@ -1905,7 +2735,13 @@ mod tests {
     #[test]
     fn dialogue_suppresses_ranuki_while_prose_flags_it() {
         let text = "地の文で見れる。\n太郎: 「会話では見れる。」\n";
-        let mut parsed = parse_document("story.md", text, InputFormat::Markdown, LangCode::Ja, "base");
+        let mut parsed = parse_document(
+            "story.md",
+            text,
+            InputFormat::Markdown,
+            LangCode::Ja,
+            "base",
+        );
         let dict = JaDictionaryStack::standard_minimal();
         let model = JaModelWeights::neutral_base();
         let (stats, _) = analyze_japanese(&mut parsed.ir, &dict, &model);
@@ -1923,7 +2759,13 @@ mod tests {
     #[test]
     fn valid_compound_particles_and_clause_boundaries_produce_no_false_positives() {
         let valid = "鏡に映るのはわたしたちだけではない。\n可愛いものと小さい女の子が好きで、わたしのことが好き。\nそういうのの真似事をしてみたときはあるけど。\n大きいのの名前を教えて。そんなのの真似をするな。\n胸に顔をうずめて、撫でるたびに肩を震わせ曖昧な声を漏らしていた先輩が急に冷静になったみたいにいう。\nそれと同時に、日和はただわたしを楽しませるためだけにこんなことをするとは思えていなかった。\n";
-        let mut parsed = parse_document("valid.md", valid, InputFormat::Markdown, LangCode::Ja, "base");
+        let mut parsed = parse_document(
+            "valid.md",
+            valid,
+            InputFormat::Markdown,
+            LangCode::Ja,
+            "base",
+        );
         let dict = JaDictionaryStack::standard_minimal();
         let model = JaModelWeights::neutral_base();
         let (_stats, extra) = analyze_japanese(&mut parsed.ir, &dict, &model);
@@ -1932,22 +2774,38 @@ mod tests {
         diags.extend(vm.evaluate(&parsed.ir));
 
         assert!(
-            !diags.iter().any(|d| d.code.as_str() == "P02001" || d.code.as_str() == "P02005"),
+            !diags
+                .iter()
+                .any(|d| d.code.as_str() == "P02001" || d.code.as_str() == "P02005"),
             "unexpected diagnostics: {:?}",
             diags
         );
 
         let broken = "私は本をを読む。鏡に学校にを映す。東京のの鏡。そういうののが好き。";
-        let mut parsed_bad =
-            parse_document("bad.md", broken, InputFormat::Markdown, LangCode::Ja, "base");
+        let mut parsed_bad = parse_document(
+            "bad.md",
+            broken,
+            InputFormat::Markdown,
+            LangCode::Ja,
+            "base",
+        );
         let _ = analyze_japanese(&mut parsed_bad.ir, &dict, &model);
         let bad_diags = vm.evaluate(&parsed_bad.ir);
-        let p02001_count = bad_diags.iter().filter(|d| d.code.as_str() == "P02001").count();
+        let p02001_count = bad_diags
+            .iter()
+            .filter(|d| d.code.as_str() == "P02001")
+            .count();
         assert_eq!(p02001_count, 4);
 
-        let long_dep = "私が可愛い小さい大きな青い高い漢字と漢字と漢字と漢字と漢字と漢字と漢字と語を読む。";
-        let mut parsed_long =
-            parse_document("long.md", long_dep, InputFormat::Markdown, LangCode::Ja, "base");
+        let long_dep =
+            "私が可愛い小さい大きな青い高い漢字と漢字と漢字と漢字と漢字と漢字と漢字と語を読む。";
+        let mut parsed_long = parse_document(
+            "long.md",
+            long_dep,
+            InputFormat::Markdown,
+            LangCode::Ja,
+            "base",
+        );
         let _ = analyze_japanese(&mut parsed_long.ir, &dict, &model);
         let long_diags = vm.evaluate(&parsed_long.ir);
         assert!(
@@ -1999,7 +2857,8 @@ mod tests {
         dict = dict.with_compiled_system(sys);
 
         let text = "広く使われていた Shift_JIS でファイルを読ませる。\n";
-        let mut parsed = parse_document("sjis.md", text, InputFormat::Markdown, LangCode::Ja, "base");
+        let mut parsed =
+            parse_document("sjis.md", text, InputFormat::Markdown, LangCode::Ja, "base");
         let model = JaModelWeights::neutral_base();
         let _ = analyze_japanese(&mut parsed.ir, &dict, &model);
         let vm = build_default_japanese_vm(true);
@@ -2140,10 +2999,27 @@ mod tests {
         let s = "たとえば golem-cli は golem-evaluate にも直接依存し。\n";
         let mut parsed = parse_document("conj.md", s, InputFormat::Markdown, LangCode::Ja, "base");
         let _ = analyze_japanese(&mut parsed.ir, &dict, &model);
-        let surfaces: Vec<&str> = parsed.ir.tokens.iter().map(|t| t.surface.as_str()).collect();
-        assert!(surfaces.contains(&"golem"), "expected intact `golem`, got {:?}", surfaces);
-        assert!(surfaces.contains(&"cli"), "expected intact `cli`, got {:?}", surfaces);
-        assert!(!surfaces.contains(&"gol"), "must not split ASCII word: {:?}", surfaces);
+        let surfaces: Vec<&str> = parsed
+            .ir
+            .tokens
+            .iter()
+            .map(|t| t.surface.as_str())
+            .collect();
+        assert!(
+            surfaces.contains(&"golem"),
+            "expected intact `golem`, got {:?}",
+            surfaces
+        );
+        assert!(
+            surfaces.contains(&"cli"),
+            "expected intact `cli`, got {:?}",
+            surfaces
+        );
+        assert!(
+            !surfaces.contains(&"gol"),
+            "must not split ASCII word: {:?}",
+            surfaces
+        );
 
         let diags = vm.evaluate(&parsed.ir);
         assert!(

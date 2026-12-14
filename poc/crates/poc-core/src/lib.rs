@@ -12,6 +12,7 @@ pub mod plugin;
 pub mod prh;
 pub mod profile;
 pub mod span;
+pub mod trace;
 pub mod typo;
 pub mod unicode_nfc;
 pub mod vm;
@@ -21,11 +22,13 @@ mod tests {
     use alloc::string::ToString;
     use alloc::vec;
 
-    use crate::diag::{apply_fixes, sort_diagnostics, Diagnostic, DiagnosticCode, FixSuggestion, Severity};
+    use crate::diag::{
+        Diagnostic, DiagnosticCode, FixSuggestion, Severity, apply_fixes, sort_diagnostics,
+    };
     use crate::hash::{hex_digest, sha256};
     use crate::ir::{DocumentHeader, DocumentIr, LangCode, WritingMode};
     use crate::placeholder::TextProjection;
-    use crate::plugin::{validate_plugin_responses, PluginDiagnosticResponse, PANINI_ABI_VERSION};
+    use crate::plugin::{PANINI_ABI_VERSION, PluginDiagnosticResponse, validate_plugin_responses};
     use crate::span::{ByteRange, LineIndex};
 
     #[test]

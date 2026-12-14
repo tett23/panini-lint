@@ -1,0 +1,16 @@
+# Configuration for measuring Aozora Bunko works (docs/adr/0006).
+# Enables the four ja-usage rules with their default settings.
+[plugins.ja-usage]
+enabled = true
+
+[plugins.ja-usage.ra-nuki]
+severity = "info"
+
+[plugins.ja-usage.sa-ire]
+severity = "info"
+
+[plugins.ja-usage.style-mix]
+severity = "info"
+
+[plugins.ja-usage.okurigana]
+severity = "info"

@@ -108,15 +108,18 @@ pub struct Diagnostic {
 
 /// Deterministically sort diagnostics matching Golem `sortDiagnostics`.
 pub fn sort_diagnostics(diags: &mut [Diagnostic]) {
-    diags.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.range.start.cmp(&b.range.start))
-            .then_with(|| a.range.end.cmp(&b.range.end))
-            .then_with(|| a.severity.cmp(&b.severity))
-            .then_with(|| a.code.cmp(&b.code))
-            .then_with(|| a.message.cmp(&b.message))
-    });
+    diags.sort_by(diagnostic_order);
+}
+
+/// The order of [`sort_diagnostics`].
+pub fn diagnostic_order(a: &Diagnostic, b: &Diagnostic) -> core::cmp::Ordering {
+    a.path
+        .cmp(&b.path)
+        .then_with(|| a.range.start.cmp(&b.range.start))
+        .then_with(|| a.range.end.cmp(&b.range.end))
+        .then_with(|| a.severity.cmp(&b.severity))
+        .then_with(|| a.code.cmp(&b.code))
+        .then_with(|| a.message.cmp(&b.message))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,11 +131,7 @@ pub struct FixReport {
 }
 
 /// Apply single fixes deterministically without overlap or crossing transparent anchors.
-pub fn apply_fixes(
-    source: &str,
-    projection: &TextProjection,
-    diags: &[Diagnostic],
-) -> FixReport {
+pub fn apply_fixes(source: &str, projection: &TextProjection, diags: &[Diagnostic]) -> FixReport {
     struct Candidate<'a> {
         fix: &'a FixSuggestion,
         code: &'a str,
@@ -237,26 +236,83 @@ pub fn diag_to_json(d: &Diagnostic, line: u32, col_utf8: u32) -> String {
 
 pub fn explain_builtin(code: &str) -> Option<(&'static str, &'static str)> {
     match code {
-        "P01001" => Some(("Input / Encoding", "Invalid control character found in document.")),
-        "P01002" => Some(("Markup / Bracket", "Unclosed quote or bracket pair detected.")),
-        "P02001" => Some(("JA / Lexicon", "Consecutive identical case particles detected (二重助詞).")),
-        "P02002" => Some(("JA / Morphology", "Potential ra-nuki expression observed (ら抜き表現).")),
-        "P02003" => Some(("JA / Morphology", "Potential sa-ire expression observed (さ入れ表現).")),
-        "P02004" => Some(("JA / Prh", "Surface wording differs from configured prh rule.")),
-        "P02005" => Some(("JA / Dependency", "Long modifier dependency distance may obscure subject-predicate link.")),
-        "P02006" => Some(("JA / Style", "Low-probability token transition relative to active profile model.")),
-        "P02007" => Some(("JA / Spacing", "Spacing between Japanese characters and ASCII letters or digits differs from the selected policy.")),
-        "P03001" => Some(("EN / Article", "Indefinite article a/an disagrees with following head or placeholder.")),
+        "P01001" => Some((
+            "Input / Encoding",
+            "Invalid control character found in document.",
+        )),
+        "P01002" => Some((
+            "Markup / Bracket",
+            "Unclosed quote or bracket pair detected.",
+        )),
+        "P02001" => Some((
+            "JA / Lexicon",
+            "Consecutive identical case particles detected (二重助詞).",
+        )),
+        "P02002" => Some((
+            "JA / Morphology",
+            "Potential ra-nuki expression observed (ら抜き表現).",
+        )),
+        "P02003" => Some((
+            "JA / Morphology",
+            "Potential sa-ire expression observed (さ入れ表現).",
+        )),
+        "P02004" => Some((
+            "JA / Prh",
+            "Surface wording differs from configured prh rule.",
+        )),
+        "P02005" => Some((
+            "JA / Dependency",
+            "Long modifier dependency distance may obscure subject-predicate link.",
+        )),
+        "P02006" => Some((
+            "JA / Style",
+            "Low-probability token transition relative to active profile model.",
+        )),
+        "P02007" => Some((
+            "JA / Spacing",
+            "Spacing between Japanese characters and ASCII letters or digits differs from the selected policy.",
+        )),
+        "P03001" => Some((
+            "EN / Article",
+            "Indefinite article a/an disagrees with following head or placeholder.",
+        )),
         "P03002" => Some(("EN / Redundancy", "Duplicate consecutive word detected.")),
-        "P03003" => Some(("ZH / Script", "Mixed Simplified and Traditional Chinese characters in the same span.")),
-        "P03004" => Some(("KO / Postposition", "Korean postposition disagrees with preceding syllable/placeholder batchim.")),
-        "P03101" => Some(("Rules / Prh Parse", "起きたこと: prh ルールファイル (prh.yml) の読込または構文解析に失敗しました / 原因: YAML 構文エラー・正規表現の記述ミス・imports の循環または読込不能などが考えられます / 対処方法: エラーメッセージが示す行・ファイルパス・正規表現を見直してください。")),
-        "P03102" => Some(("Rules / Prh Spec", "起きたこと: prh ルールの specs 自己テストが失敗しました / 原因: specs[].from にルールを適用した結果が specs[].to と一致していません / 対処方法: 該当ルールの pattern / expected / regexpMustEmpty または specs 期待値を確認してください。")),
-        "P04001" => Some(("JBO / Syntax", "Lojban PEG parse failed or quote/terminator is unclosed.")),
-        "P04002" => Some(("JBO / Semantics", "Number of sumti arguments exceeds gismu predicate place structure.")),
-        "P05101" => Some(("Rules / Prh Match", "起きたこと: 指定された prh 表記ルールに一致する表現が見つかりました / 原因: prh.yml の pattern / 自動展開パターンに本文の語句が一致しています / 対処方法: 置換候補の expected へ統一するか、例外としたい場合は pattern や ignoreRules で除外してください。")),
-        "P06009" => Some(("Plugin / ABI", "Plugin returned malformed code, invalid range, or ABI mismatch.")),
-        "P07001" => Some(("Spelling / Statistical", "The selected language model suggests a possible spelling correction.")),
+        "P03003" => Some((
+            "ZH / Script",
+            "Mixed Simplified and Traditional Chinese characters in the same span.",
+        )),
+        "P03004" => Some((
+            "KO / Postposition",
+            "Korean postposition disagrees with preceding syllable/placeholder batchim.",
+        )),
+        "P03101" => Some((
+            "Rules / Prh Parse",
+            "起きたこと: prh ルールファイル (prh.yml) の読込または構文解析に失敗しました / 原因: YAML 構文エラー・正規表現の記述ミス・imports の循環または読込不能などが考えられます / 対処方法: エラーメッセージが示す行・ファイルパス・正規表現を見直してください。",
+        )),
+        "P03102" => Some((
+            "Rules / Prh Spec",
+            "起きたこと: prh ルールの specs 自己テストが失敗しました / 原因: specs[].from にルールを適用した結果が specs[].to と一致していません / 対処方法: 該当ルールの pattern / expected / regexpMustEmpty または specs 期待値を確認してください。",
+        )),
+        "P04001" => Some((
+            "JBO / Syntax",
+            "Lojban PEG parse failed or quote/terminator is unclosed.",
+        )),
+        "P04002" => Some((
+            "JBO / Semantics",
+            "Number of sumti arguments exceeds gismu predicate place structure.",
+        )),
+        "P05101" => Some((
+            "Rules / Prh Match",
+            "起きたこと: 指定された prh 表記ルールに一致する表現が見つかりました / 原因: prh.yml の pattern / 自動展開パターンに本文の語句が一致しています / 対処方法: 置換候補の expected へ統一するか、例外としたい場合は pattern や ignoreRules で除外してください。",
+        )),
+        "P06009" => Some((
+            "Plugin / ABI",
+            "Plugin returned malformed code, invalid range, or ABI mismatch.",
+        )),
+        "P07001" => Some((
+            "Spelling / Statistical",
+            "The selected language model suggests a possible spelling correction.",
+        )),
         _ => None,
     }
 }

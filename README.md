@@ -74,6 +74,16 @@ cargo run --manifest-path poc/Cargo.toml -p poc-cli --bin panini -- \
   --wasi-plugin "editorial=$example_dir/first-todo.wasm"
 ```
 
+## 判定の過程を記録する
+
+`--trace` を付けると、診断の候補、規則ごとの判定、どの候補を出してどれを除いたかを JSONL で標準出力に書く。
+ファイルに書くときは `--trace=<FILE>` を使う。
+記録の形は[仕様の「判定の過程の記録」](docs/specifications.md#判定の過程の記録)を、青空文庫と Project Gutenberg の作品で計測するスクリプトは[仕様の「公開コーパスでの計測」](docs/specifications.md#公開コーパスでの計測)を参照。
+
+```sh
+cargo run --manifest-path poc/Cargo.toml -p poc-cli -- lint --lang en --trace article.md | jq -c 'select(.kind == "candidate")'
+```
+
 ## 開発
 
 クローン後、gitのhookを有効化する。

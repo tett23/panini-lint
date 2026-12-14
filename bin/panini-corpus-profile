@@ -1,0 +1,136 @@
+#!/bin/sh
+# Infer each author's spelling policy from the token lines of the traces (docs/adr/0006).
+# Usage: panini-corpus-profile [--by author|edition] LIST.tsv RESULT_DIR
+# Reads RESULT_DIR/<ID>.trace.jsonl for each work of the Japanese list and writes
+# RESULT_DIR/profile/profile.tsv, variants.tsv, examples.tsv and okurigana-diagnostics.tsv.
+# A group is an author, or with --by edition an author and an edition ("<author_id> | <edition>").
+# Exits 1 when no token is left to compare, and 2 on bad arguments or unreadable input.
+set -eu
+
+usage() {
+  echo "usage: panini-corpus-profile [--by author|edition] LIST.tsv RESULT_DIR" >&2
+  exit 2
+}
+
+by=author
+if [ "$#" -ge 1 ] && [ "$1" = --by ]; then
+  [ "$#" -ge 2 ] || usage
+  by=$2
+  shift 2
+fi
+case "$by" in author|edition) ;; *) usage ;; esac
+[ "$#" -eq 2 ] || usage
+list=$1
+result=$2
+[ -f "$list" ] && [ -r "$list" ] || { echo "panini-corpus-profile: cannot read $list" >&2; exit 2; }
+[ -d "$result" ] || { echo "panini-corpus-profile: not a directory: $result" >&2; exit 2; }
+command -v jq > /dev/null 2>&1 || { echo "panini-corpus-profile: jq not found" >&2; exit 2; }
+
+out=$result/profile
+mkdir -p "$out"
+work=$(mktemp -d "${TMPDIR:-/tmp}/panini-profile.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# Tokens whose part of speech starts with one of these are not spelling choices.
+excluded='["補助記号", "記号", "空白", "助詞", "助動詞", "名詞-数詞", "名詞-固有名詞", "名詞-未知語", "名詞-語彙ロック"]'
+
+us=$(printf '\037')
+awk -F '\t' 'NR > 1 && $1 != "" { print $1 "\037" $3 "\037" $6 }' "$list" > "$work/works"
+: > "$work/tokens"
+: > "$work/diagnostics"
+while IFS="$us" read -r id author edition; do
+  trace=$result/$id.trace.jsonl
+  if [ ! -f "$trace" ]; then
+    echo "panini-corpus-profile: no trace for $id, skipped" >&2
+    continue
+  fi
+  if [ "$by" = edition ]; then group="$author | $edition"; else group=$author; fi
+  jq -r --arg g "$group" --arg a "$author" --argjson ex "$excluded" '
+    select(.kind == "token" and .norm != null and .reading != null)
+    | select((.pos // "") as $p | any($ex[]; . as $e | $p | startswith($e)) | not)
+    | [$g, $a, .norm, .pos, (.conj_form // ""), .reading, .surface] | @tsv
+  ' "$trace" >> "$work/tokens"
+  if grep -q '"ja-usage/okurigana"' "$trace"; then
+    jq -rs --arg g "$group" --arg a "$author" --arg id "$id" --argjson ex "$excluded" '
+      [.[] | select(.kind == "token")] as $t
+      | .[] | select(.kind == "candidate" and .fate == "emitted" and .code == "ja-usage/okurigana")
+      | .range as $r
+      | (([$t[] | select(.range[0] == $r[0])][0]) // ([$t[] | select(.range[0] <= $r[0] and $r[0] < .range[1])][0])) as $k
+      | [$g, $a, $id, "\($r[0])-\($r[1])", ($k.surface // ""),
+         (if $k == null or $k.norm == null or $k.reading == null
+             or ((($k.pos // "") as $p | any($ex[]; . as $e | $p | startswith($e))))
+          then "" else "\($k.norm)|\($k.pos)|\($k.conj_form // "")" end)] | @tsv
+    ' "$trace" >> "$work/diagnostics"
+  fi
+done < "$work/works"
+
+if [ ! -s "$work/tokens" ]; then
+  echo "panini-corpus-profile: no token with norm and reading; measure with a PANDAT04 system dictionary" >&2
+  exit 1
+fi
+
+LC_ALL=C sort "$work/tokens" | uniq -c | awk '{ n = $1; sub(/^ *[0-9]+ /, ""); print $0 "\t" n }' > "$work/aggregated"
+
+printf 'set\tgroup\tauthor_id\tkey\tsurface\tcount\n' > "$out/profile.tsv"
+printf 'group\tauthor_id\tset\tkind\tcompared\tsingle\ttie\tdeviant_groups\tdeviant_count\n' > "$out/variants.tsv"
+printf 'group\tauthor_id\ttype\tset\tkey\tpolicy\tpolicy_count\tdeviant\tdeviant_count\n' > "$out/examples.tsv"
+printf 'group\tauthor_id\tid\trange\tsurface\tkey\tpolicy\tis_policy\n' > "$out/okurigana-diagnostics.tsv"
+
+jq -nRr --rawfile diags "$work/diagnostics" '
+  def han: test("\\p{Han}");
+  def hans: [match("\\p{Han}"; "g").string] | join("");
+  # The kind of difference between the policy surface $p and a deviant surface $d.
+  def kind($p; $d):
+    if ($p | han) and ($d | han) then (if ($p | hans) == ($d | hans) then "okurigana" else "kanji" end)
+    elif ($p | han) or ($d | han) then "hiraku"
+    else "other" end;
+  # [{surface, count}] with distinct surfaces -> the inferred policy and the deviants.
+  def judge:
+    sort_by(-.count, .surface) as $s
+    | if ($s | length) == 1 then {single: true, tie: false, policy: $s[0].surface, policy_count: $s[0].count, deviants: []}
+      elif $s[0].count == $s[1].count then {single: false, tie: true, policy: null, policy_count: null, deviants: []}
+      else {single: false, tie: false, policy: $s[0].surface, policy_count: $s[0].count,
+            deviants: [$s[1:][] | . + {type: kind($s[0].surface; .surface)}]}
+      end;
+  def merge: group_by(.surface) | map({surface: .[0].surface, count: (map(.count) | add)});
+
+  [inputs | split("\t") | {g: .[0], a: .[1], norm: .[2], pos: .[3], conj: .[4], reading: .[5], surface: .[6], count: (.[7] | tonumber)}] as $t
+  | ($t | group_by([.g, .norm, .pos, .conj]) | map(
+      {set: "norm", g: .[0].g, a: .[0].a, key: "\(.[0].norm)|\(.[0].pos)|\(.[0].conj)", surfaces: merge}
+      | . + (.surfaces | judge))) as $norm
+  | ($t | group_by([.g, .reading, .pos, .conj]) | map(
+      . as $r
+      | (group_by(.norm) | map({norm: .[0].norm, surface: (merge | sort_by(-.count, .surface)[0].surface), count: (map(.count) | add)})) as $by_norm
+      | select(($by_norm | length) >= 2 and ([$by_norm[] | select(.norm | han)] | length) < 2)
+      | {set: "reading", g: $r[0].g, a: $r[0].a, key: "\($r[0].reading)|\($r[0].pos)|\($r[0].conj)", surfaces: ($by_norm | merge)}
+      | . + (.surfaces | judge)
+      | .deviants |= map(select(.type == "hiraku")))) as $reading
+  | ($norm + $reading | sort_by(.set, .g, .key)) as $items
+  | ($norm | map({key: "\(.g)\t\(.key)", value: .}) | from_entries) as $norm_index
+  | (
+      ($items[] | . as $i | .surfaces | sort_by(-.count, .surface)[]
+        | ["profile", $i.set, $i.g, $i.a, $i.key, .surface, .count]),
+      ($items | group_by(.g)[] | . as $gi | ["norm", "reading"][] as $set
+        | [$gi[] | select(.set == $set)] as $s
+        | (["variants", $gi[0].g, $gi[0].a, $set, "all", ($s | length),
+            ([$s[] | select(.single)] | length), ([$s[] | select(.tie)] | length), "", ""]),
+          ((if $set == "norm" then ["okurigana", "kanji", "hiraku", "other"] else ["hiraku"] end)[] as $type
+            | ["variants", $gi[0].g, $gi[0].a, $set, $type, "", "", "",
+               ([$s[] | select(any(.deviants[]; .type == $type))] | length),
+               ([$s[] | .deviants[] | select(.type == $type) | .count] | add // 0)])),
+      ($items | group_by(.g)[] | . as $gi | ["okurigana", "kanji", "hiraku", "other"][] as $type
+        | [$gi[] | . + {d: [.deviants[] | select(.type == $type)]} | select(.d != []) | . + {total: (.d | map(.count) | add)}]
+        | sort_by(-.total, .set, .key) | .[:20][] | . as $i | ($i.d | sort_by(-.count, .surface)[])
+        | ["examples", $i.g, $i.a, $type, $i.set, $i.key, $i.policy, $i.policy_count, .surface, .count]),
+      ($diags | split("\n")[] | select(. != "") | split("\t")
+        | . as [$g, $a, $id, $range, $surface, $key]
+        | ($norm_index["\($g)\t\($key)"]) as $n
+        | ["okurigana-diagnostics", $g, $a, $id, $range, $surface, $key,
+           ($n.policy // ""),
+           (if $key == "" or $n == null then "unknown" elif $n.tie then "tie" elif $n.policy == $surface then "yes" else "no" end)])
+    )
+  | @tsv
+' < "$work/aggregated" > "$work/rows"
+
+awk -F '\t' -v dir="$out" '{ f = $1; sub(/^[^\t]*\t/, ""); print >> (dir "/" f ".tsv") }' "$work/rows"
+echo "panini-corpus-profile: wrote $out" >&2

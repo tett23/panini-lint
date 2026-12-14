@@ -1,0 +1,123 @@
+#!/bin/sh
+# Run panini lint with a trace on each work of a list and summarize the diagnostics (docs/adr/0006).
+# Usage: panini-corpus-measure aozora|gutenberg LIST.tsv TEXT_DIR RESULT_DIR [-- PANINI_LINT_OPTION...]
+# For each work, runs `panini lint --json --trace=RESULT_DIR/<ID>.trace.jsonl OPTION... TEXT_DIR/<ID>.txt`
+# and writes the diagnostics to RESULT_DIR/<ID>.json. Then writes RESULT_DIR/works.tsv,
+# counts.tsv, sample.tsv and failures.tsv.
+# Exits 1 when a work failed or a Japanese measurement ran without a system dictionary,
+# and 2 on bad arguments or unreadable input.
+# Environment:
+#   PANINI  The panini executable (default: panini on PATH)
+set -eu
+
+usage() {
+  echo "usage: panini-corpus-measure aozora|gutenberg LIST.tsv TEXT_DIR RESULT_DIR [-- PANINI_LINT_OPTION...]" >&2
+  exit 2
+}
+
+[ "$#" -ge 4 ] || usage
+source=$1
+list=$2
+texts=$3
+result=$4
+shift 4
+if [ "$#" -gt 0 ]; then
+  [ "$1" = "--" ] || usage
+  shift
+fi
+case "$source" in aozora|gutenberg) ;; *) usage ;; esac
+[ -f "$list" ] && [ -r "$list" ] || { echo "panini-corpus-measure: cannot read $list" >&2; exit 2; }
+[ -d "$texts" ] || { echo "panini-corpus-measure: not a directory: $texts" >&2; exit 2; }
+panini=${PANINI:-panini}
+command -v "$panini" > /dev/null 2>&1 || { echo "panini-corpus-measure: panini not found: $panini" >&2; exit 2; }
+command -v jq > /dev/null 2>&1 || { echo "panini-corpus-measure: jq not found" >&2; exit 2; }
+
+# A Japanese measurement must read a system dictionary (docs/adr/0006).
+japanese=0
+[ "$source" = aozora ] && japanese=1
+prev=
+for a in "$@"; do
+  case "$prev/$a" in --lang/ja | */--lang=ja) japanese=1 ;; esac
+  prev=$a
+done
+
+sha256() {
+  if command -v shasum > /dev/null 2>&1; then shasum -a 256; else sha256sum; fi | cut -d ' ' -f 1
+}
+
+mkdir -p "$result"
+failures=$result/failures.tsv
+printf 'id\treason\n' > "$failures"
+works=$result/works.tsv
+printf 'source\tid\tauthor_id\tchars\tsentences\tdict\n' > "$works"
+counts=$result/counts.tsv
+printf 'source\tid\tauthor_id\tcode\tcount\n' > "$counts"
+emitted=$result/.emitted.tsv
+: > "$emitted"
+
+# Read "id<US>author_id" lines; the unit separator keeps empty fields apart.
+us=$(printf '\037')
+awk -F '\t' 'NR > 1 && $1 != "" { print $1 "\037" $3 }' "$list" > "$result/.works"
+while IFS="$us" read -r id author; do
+  text=$texts/$id.txt
+  trace=$result/$id.trace.jsonl
+  if [ ! -f "$text" ]; then
+    printf '%s\tmissing text %s\n' "$id" "$text" >> "$failures"
+    continue
+  fi
+  set +e
+  "$panini" lint --json "--trace=$trace" "$@" "$text" > "$result/$id.json" 2> "$result/$id.stderr"
+  status=$?
+  set -e
+  if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+    printf '%s\tpanini lint exited %d: %s\n' "$id" "$status" "$(head -n 1 "$result/$id.stderr" | tr '\t' ' ')" >> "$failures"
+    continue
+  fi
+  rm -f "$result/$id.stderr"
+  if [ ! -s "$trace" ]; then
+    printf '%s\tno trace written\n' "$id" >> "$failures"
+    continue
+  fi
+  dict=$(jq -r 'select(.kind == "trace") | .options.dict // "null"' "$trace" | head -n 1)
+  if [ "$japanese" -eq 1 ] && [ "$dict" = null ]; then
+    echo "panini-corpus-measure: $id was measured without a system dictionary (options.dict is null); pass --dict" >&2
+    exit 1
+  fi
+  [ "$dict" = null ] && dict=
+  chars=$(jq -Rs length < "$text")
+  sentences=$(jq -c 'select(.kind == "sentence") | 1' "$trace" | wc -l | tr -d ' ')
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$source" "$id" "$author" "$chars" "$sentences" "$dict" >> "$works"
+  jq -r --arg s "$source" --arg id "$id" --arg a "$author" \
+    'select(.kind == "candidate" and .fate == "emitted") | [$s, $id, $a, .code, .range[0], .range[1]] | @tsv' \
+    "$trace" > "$result/.work-emitted"
+  LC_ALL=C sort -t "$(printf '\t')" -k4,4 "$result/.work-emitted" | cut -f 1-4 | uniq -c |
+    awk '{ n = $1; sub(/^ *[0-9]+ /, ""); print $0 "\t" n }' >> "$counts"
+  cat "$result/.work-emitted" >> "$emitted"
+done < "$result/.works"
+rm -f "$result/.works" "$result/.work-emitted"
+
+# sample.tsv: per code, the 30 diagnostics with the smallest SHA-256 of
+# "panini-0006<TAB>source<TAB>id<TAB>start", with 40 characters of text on each side.
+printf 'source\tid\tauthor_id\trange\tcode\tcontext\n' > "$result/sample.tsv"
+while IFS="$(printf '\t')" read -r s id author code start end; do
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$code" \
+    "$(printf 'panini-0006\t%s\t%s\t%s' "$s" "$id" "$start" | sha256)" "$end" "$s" "$id" "$author" "$start"
+done < "$emitted" |
+  LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n |
+  awk -F '\t' '$1 != last { last = $1; n = 0 } ++n <= 30' |
+  while IFS="$(printf '\t')" read -r code _hash end s id author start; do
+    text=$texts/$id.txt
+    cs=$(head -c "$start" "$text" | jq -Rs length)
+    ce=$(head -c "$end" "$text" | jq -Rs length)
+    context=$(jq -Rrs --argjson a "$cs" --argjson b "$ce" \
+      '.[(if $a < 40 then 0 else $a - 40 end):($b + 40)] | gsub("[\t\r\n]"; " ")' < "$text")
+    printf '%s\t%s\t%s\t%s-%s\t%s\t%s\n' "$s" "$id" "$author" "$start" "$end" "$code" "$context"
+  done >> "$result/sample.tsv"
+rm -f "$emitted"
+
+measured=$(tail -n +2 "$works" | wc -l | tr -d ' ')
+echo "panini-corpus-measure: $measured works measured in $result" >&2
+if [ "$(wc -l < "$failures")" -gt 1 ]; then
+  echo "panini-corpus-measure: failures listed in $failures" >&2
+  exit 1
+fi

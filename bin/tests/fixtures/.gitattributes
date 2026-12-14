@@ -1,0 +1,2 @@
+# Keep the CRLF line ends and the binary zips byte for byte.
+* -text
