@@ -778,6 +778,8 @@ struct DatBuilder {
     free_next: Vec<usize>,
     free_prev: Vec<usize>,
     multi_cursor: usize,
+    /// One past the highest occupied slot.
+    high_water: usize,
 }
 
 impl DatBuilder {
@@ -791,6 +793,7 @@ impl DatBuilder {
             free_next: vec![0; cap],
             free_prev: vec![0; cap],
             multi_cursor: 1,
+            high_water: 1,
         };
         // Mark slot 0 (root) as permanently occupied.
         b.used[0] = true;
@@ -837,6 +840,7 @@ impl DatBuilder {
         self.free_prev[n] = p;
         self.used[idx] = true;
         self.check[idx] = parent;
+        self.high_water = self.high_water.max(idx + 1);
         if self.multi_cursor == idx {
             self.multi_cursor = n;
         }
@@ -892,8 +896,9 @@ impl DatBuilder {
             s = self.free_next[s];
         }
 
-        // Fallback: place cleanly at the current end and advance `multi_cursor`.
-        let begin = self.used.len();
+        // Fallback: place cleanly past the highest occupied slot and advance `multi_cursor`.
+        // Starting at the allocated length instead doubled the arrays on every fallback.
+        let begin = self.high_water;
         self.ensure_cap(begin + last_b + 2);
         for &b in edges {
             self.occupy(begin + (b as usize), parent);
