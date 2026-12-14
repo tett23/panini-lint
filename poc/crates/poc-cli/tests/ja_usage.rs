@@ -113,14 +113,17 @@ fn adr0003_i2_a1_changes_the_four_rules_independently() {
 fn adr0003_i3_uses_headings_official_variants_and_read_only_diagnostics() {
     let project = Project::new();
     project.config(ENABLED);
+    // ADR 0008: two endings have too few neighbors to be compared.
     let output = project.lint("説明です。続きだ。", &[]);
+    assert_eq!(hits(&output, "ja-usage/style-mix"), 0, "{output}");
+    let output = project.lint("説明です。続きだ。続きだ。続きだ。", &[]);
     assert!(
         output
             .lines()
-            .any(|l| l.contains("ja-usage/style-mix") && l.contains("\"range\":[21,24]")),
+            .any(|l| l.contains("ja-usage/style-mix") && l.contains("\"range\":[6,12]")),
         "{output}"
     );
-    let output = project.lint("# 先\n説明です。\n\n# 後\n続きだ。", &[]);
+    let output = project.lint("# 先\n説明です。\n\n# 後\n続きだ。続きだ。続きだ。", &[]);
     assert_eq!(hits(&output, "ja-usage/style-mix"), 0, "{output}");
     let input = "忙がしい。忙しい。終る。";
     let output = project.lint(input, &[]);

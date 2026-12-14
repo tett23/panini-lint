@@ -181,10 +181,22 @@ bin/panini-wikipedia-input history changes.json reviewed.ndjson revisions.json >
 `PANDAT03` の辞書と組み込みの最小辞書では、融合形を、表層の語尾と、辞書で元の動詞の終止形と未然形が引けるかで推測する。
 どの辞書でも、表層が「れ」で終わり、「る」を付けると融合形の基本形になる形態素に、同じ文の中で隣り合う「ば」か「ども」で始まる形態素が続くときは、元の動詞の仮定形 (「見れば」) とみなし、ら抜きとしない。
 
+文体の検査は、文末を常体、敬体、分類できない文末のどれかに分け、組ごとに比べる。
+組は、地の文では同じ見出しに属する範囲とし、会話や引用などを検査範囲に含めたときは、その構造範囲ごとに分ける。
+[ADR 0008](adr/0008-judge-style-mix-by-neighboring-endings.md) により、助動詞「ぬ」「ず」の文末に表層「ませ」の形態素が隣り合うとき (「知りませぬ」) は、「ませ」の解析が助動詞「ます」か動詞「ませる」かによらず、「ませ」から文末までを敬体とする。
+辞書が「います」を一語の動詞 (文語の「坐す」) に解析した文末も敬体とする (「違っています」がこの形に解析されることがある)。
+
 文体の `mode` は `consistent` が既定で、`plain` と `polite` も選べる。
-`consistent` では、同じ見出しに属する地の文の文末を比べ、多い文体にそろえる候補を示す。
-同数なら最初に分類できた文末に合わせる。
-会話や引用などを検査範囲に含めると、その構造範囲ごとに判定する。
+`consistent` では、`[plugins.ja-usage.style-mix]` の `window` (2 以上の整数、既定は 3) を使い、文末ごとに、同じ組の分類できた文末のうち、前へ最大 `window` 個と後ろへ最大 `window` 個 (以下、近くの文末) と比べる ([ADR 0008](adr/0008-judge-style-mix-by-neighboring-endings.md))。
+分類できない文末と別の組の文末は、近くの文末に数えない。
+近くの文末が合わせて `window` 個以上あり、そのすべてがその文末と別の文体のときだけ、その文末を示す。
+そのため、分類できた文末が `window` 個以下の組では何も示さない。
+手紙のように別の文体の文末が続く箇所も、近くに同じ文体の文末があるので示さない。
+診断の文言は「文末を確認してください。前後の文末は常体です」(近くの文末が敬体のときは「敬体」) である。
+`plain` と `polite` では、指定と違う文末をすべて示し、文言は「文末を確認してください。この範囲では常体を使います」(`polite` では「敬体」) である。
+`plain` と `polite` では `window` を使わないが、2 以上の整数を書いても誤りにしない。
+`window` のほかの値は、どの `mode` でも `P06009` になる。
+
 送り仮名の `accept-official-variants` は既定で `true` とし、告示の許容形も候補に含める場合は `false` にする。
 
 設定は文書のディレクトリから親へ探し、CLI の `--config` による指定を優先する。
@@ -239,11 +251,16 @@ panini lint <FILE...> [既存のオプション] [--trace | --trace=<FILE>]
 | --- | --- |
 | `ja-usage/ra-nuki`、`ja-usage/sa-ire` | `match` |
 | `ja-usage/okurigana` | `match`、`allowed-variant` (告示の許容形か `allow` に当たった形) |
-| `ja-usage/style-mix` | 文末ごとに `plain`、`polite`、`unclassified`。組ごとに基準にした文体 |
+| `ja-usage/style-mix` | 文末ごとに `plain`、`polite`、`unclassified`。組ごとに、`mode` が `consistent` なら `neighbors`、`plain` と `polite` なら指定した文体 |
 | `typo` | `warn`、`below-keep-margin`、`below-runner-up-margin` |
 | `P02006` | `match`、`known` |
 | `P03001` | `match`、`agree`、`archaic` |
 | `P03002` | `match` |
+
+`ja-usage/style-mix` の文末ごとの行は、`evidence` に `predicate_range` と組の番号 `group` を持つ。
+`mode` が `consistent` のとき、分類できた文末の行は、近くの文末の数 `neighbors` と、そのうち別の文体の数 `opposite` も持つ ([ADR 0008](adr/0008-judge-style-mix-by-neighboring-endings.md))。
+分類できた文末が無い組の文末では、`group` は `null` である。
+組ごとの行は、`evidence` に `group`、常体と敬体の文末の数 `plain` と `polite`、`mode` を持ち、`mode` が `consistent` のときは `window` も持つ。
 
 `typo` は、第 1 位の候補が原文の維持 (`keep`) を上回った位置をすべて記録する。
 `keep` との差が `margin` に届かなければ `below-keep-margin`、届いて第 2 位との差が届かなければ `below-runner-up-margin` になる。

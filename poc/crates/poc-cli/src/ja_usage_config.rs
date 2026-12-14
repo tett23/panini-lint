@@ -130,6 +130,14 @@ fn parse_rule(
                     _ => return Err(invalid(&path, "consistent、plain、polite のいずれかを指定")),
                 };
             }
+            // ADR 0008: only `consistent` uses it, but any mode accepts a valid value.
+            "window" if name == STYLE_MIX => {
+                settings.style_window = value
+                    .as_integer()
+                    .and_then(|window| usize::try_from(window).ok())
+                    .filter(|window| *window >= 2)
+                    .ok_or_else(|| invalid(&path, "2 以上の整数を指定"))?;
+            }
             "accept-official-variants" if name == OKURIGANA => {
                 settings.accept_official_variants = boolean(value, &path)?;
             }

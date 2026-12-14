@@ -1,0 +1,31 @@
+source	id	range	code	label	note
+aozora	000786	9221-9224	ja-usage/style-mix	error	plain "naku-te wa nara-nu" once inside a polite lecture
+aozora	044750	40813-40816	ja-usage/style-mix	false-alarm	sentence split at attributive "natta" before a quotation
+aozora	051794	7982-7985	ja-usage/style-mix	error	plain "okotatte wa nara-nu" once in a polite essay
+aozora	001304	267591-267597	ja-usage/style-mix	error	plain "kayotte yuku" once in old man's polite narration (narrative style)
+aozora	051272	48293-48296	ja-usage/style-mix	false-alarm	narrator's plain tag line between unbracketed polite speech and a letter
+aozora	001304	159035-159044	ja-usage/style-mix	error	plain "kutte kakaru" once in old man's polite narration (narrative style)
+aozora	001304	332084-332090	ja-usage/style-mix	error	plain "fukitsukete kuru" once in old man's polite narration (narrative style)
+aozora	001304	217594-217597	ja-usage/style-mix	acceptable	plain inside indirect speech reporting Otsuka's address
+aozora	001304	21907-21910	ja-usage/style-mix	error	plain "atta" once in old man's polite narration (narrative style)
+aozora	004486	1545-1548	ja-usage/style-mix	false-alarm	narrator's plain line between polite speeches in double brackets
+aozora	001304	98866-98875	ja-usage/style-mix	error	plain "kakatte iru rashii" once in old man's polite narration (narrative style)
+aozora	002573	6235-6241	ja-usage/style-mix	acceptable	dialogue line starting with a dash, not a bracket
+aozora	000778	12606-12615	ja-usage/style-mix	error	plain "omowashimeru" once in a polite lecture
+aozora	000341	2409-2415	ja-usage/style-mix	acceptable	dialogue line starting with a dash (Mary's speech)
+aozora	001797	19818-19821	ja-usage/style-mix	acceptable	plain inside a prosecutor's long unbracketed speech
+aozora	051271	124092-124098	ja-usage/style-mix	error	plain "inoritai" once in a polite testimony
+aozora	001304	334778-334781	ja-usage/style-mix	error	plain "natta" once in old man's polite narration (narrative style)
+aozora	000341	7206-7212	ja-usage/style-mix	error	polite "mitometan desu" once at the end of plain narration
+aozora	002175	7949-7955	ja-usage/style-mix	acceptable	dialogue line starting with a dash
+aozora	044750	18254-18260	ja-usage/style-mix	error	plain "negaitai" once in a polite letter-form narration
+aozora	001304	51335-51341	ja-usage/style-mix	error	plain "hittatete kuru" once in old man's polite narration (narrative style)
+aozora	001797	27505-27508	ja-usage/style-mix	acceptable	plain reconstruction of the crime inside a long unbracketed speech
+aozora	001304	142977-142980	ja-usage/style-mix	error	plain "kubi o kashigeta" once in old man's polite narration (narrative style)
+aozora	043859	159647-159653	ja-usage/style-mix	acceptable	polite letter or message quoted within plain narration
+aozora	001797	28498-28501	ja-usage/style-mix	acceptable	plain reconstruction of the crime inside a long unbracketed speech
+aozora	001304	134923-134929	ja-usage/style-mix	error	plain "notte kuru" once in old man's polite narration (historical present)
+aozora	001796	1666-1669	ja-usage/style-mix	error	plain "osamerare-nu" once in a polite gozaimasu monologue
+aozora	002573	12594-12600	ja-usage/style-mix	acceptable	dialogue line starting with a dash
+aozora	000195	3495-3501	ja-usage/style-mix	acceptable	dialogue line starting with a dash
+aozora	001304	339364-339373	ja-usage/style-mix	error	plain "susumeru" once in old man's polite narration (narrative style)

@@ -1,6 +1,6 @@
 # ADR 0006: lint の判定の過程を記録し、公開コーパスで誤警告と著者の表記の癖を測る
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"style-mix の組ごとの decision","by":["docs/adr/0008-judge-style-mix-by-neighboring-endings.md"]}]
 
 ## 文脈
 
