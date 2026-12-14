@@ -98,6 +98,7 @@ A2 の上限 (青空文庫の `ja-usage/ra-nuki` 15 件、`P02004` 2 件、`P010
 ## 分類していなかった診断の分類
 
 [ADR 0007](../adr/0007-suppress-false-alarms-found-in-public-corpora.md) の試算で分類していなかった二つの組を、ADR の条件で当て直して分類した。
+行ごとの分類と理由は [2026-12-15-adr0007-extra-classification.tsv](public-corpus-measurement/2026-12-15-adr0007-extra-classification.tsv) にある。
 
 [ADR 0007](../adr/0007-suppress-false-alarms-found-in-public-corpora.md) で `archaic` になる `P03001` の 182 件 (前の計測の記録) は、176 件が古い用法 (an hotel、an historian、an universal、such an one など)、5 件が別の理由で正しい形 (an HTML の 3 件、文字の名前の an h、方言の綴りの an houah)、1 件が誤りだった。
 誤りは 5101 の「an his preface」で、in his preface の打ち誤りと見られるが、原本とは照らしていない。
