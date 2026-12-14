@@ -903,6 +903,14 @@ impl JaDictionaryStack {
         }
     }
 
+    /// Whether fused potentials come from the `ら抜き候補` marks of a `PANDAT04` dictionary
+    /// alone, without guessing from the verb forms in the dictionary (ADR 0007).
+    pub fn marks_fused_potentials(&self) -> bool {
+        self.compiled_system
+            .as_ref()
+            .is_some_and(|sys| sys.format() == sys_dict::DictFormat::Pandat04)
+    }
+
     fn best_verb_form<'a>(
         &'a self,
         surface: &'a str,

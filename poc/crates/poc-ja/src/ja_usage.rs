@@ -459,8 +459,8 @@ fn variant(tokens: &[&Token], dictionary: &JaDictionaryStack) -> Option<(&'stati
     if verb.pos != PosCategory::Verb {
         return None;
     }
-    if verb.pos_detail.contains("ら抜き候補") || fused_ra_nuki(verb, dictionary) {
-        return Some((RA_NUKI, 1));
+    if let Some(base) = fused_base(verb, dictionary) {
+        return (!fused_hypothetical(tokens, &base)).then_some((RA_NUKI, 1));
     }
     let aux = *tokens.get(1)?;
     if aux.pos != PosCategory::AuxiliaryVerb || !adjacent(verb, aux) {
@@ -481,27 +481,39 @@ fn variant(tokens: &[&Token], dictionary: &JaDictionaryStack) -> Option<(&'stati
     None
 }
 
-// A fused form may have either the original verb or itself as its lemma.
-// An attested godan irrealis rules out the ichidan interpretation.
-fn fused_ra_nuki(token: &Token, dictionary: &JaDictionaryStack) -> bool {
+/// The base form of a fused potential (`食べれる` for `食べれ`), when `token` is one.
+/// A fused form may have either the original verb or itself as its lemma.
+fn fused_base(token: &Token, dictionary: &JaDictionaryStack) -> Option<String> {
     let ending_matches = |stem: &str| {
         matches!(
             token.surface.strip_prefix(stem),
             Some("れる" | "れ" | "れよ" | "れろ")
         )
     };
-    if matches!(token.lemma.as_str(), "来る" | "来れる" | "くる" | "これる")
-        && ["来", "こ"].into_iter().any(ending_matches)
-    {
-        return true;
+    if matches!(token.lemma.as_str(), "来る" | "来れる" | "くる" | "これる") {
+        if let Some(stem) = ["来", "こ"].into_iter().find(|stem| ending_matches(stem)) {
+            return Some(format!("{stem}れる"));
+        }
     }
     // Some dictionaries also list the older godan reading of 寝る.
     if matches!(token.lemma.as_str(), "寝る" | "寝れる") && ending_matches("寝") {
-        return true;
+        return Some("寝れる".to_string());
     }
-    let Some(stem) = token.lemma.strip_suffix('る').filter(|s| !s.is_empty()) else {
-        return false;
-    };
+    if token.pos_detail.contains("ら抜き候補") {
+        return Some(if token.lemma.ends_with("れる") {
+            token.lemma.clone()
+        } else {
+            format!(
+                "{}れる",
+                token.lemma.strip_suffix('る').unwrap_or(&token.lemma)
+            )
+        });
+    }
+    // `PANDAT04` dictionaries mark fused forms when built, so nothing is guessed from them.
+    if dictionary.marks_fused_potentials() {
+        return None;
+    }
+    let stem = token.lemma.strip_suffix('る').filter(|s| !s.is_empty())?;
     let is_ichidan = |stem: &str, lemma: &str| {
         let form_is = |surface: &str, form: &str| {
             dictionary.best_verb_form(surface, |candidate| candidate.contains(form)) == Some(lemma)
@@ -511,12 +523,26 @@ fn fused_ra_nuki(token: &Token, dictionary: &JaDictionaryStack) -> bool {
             && form_is(stem, "未然")
             && !(form_is(&format!("{stem}ら"), "未然") && form_is(&format!("{stem}り"), "連用"))
     };
-    is_ichidan(stem, &token.lemma)
-        || token
-            .lemma
-            .strip_suffix("れる")
-            .filter(|s| !s.is_empty())
-            .is_some_and(|stem| is_ichidan(stem, &format!("{stem}る")))
+    if is_ichidan(stem, &token.lemma) {
+        return Some(format!("{stem}れる"));
+    }
+    token
+        .lemma
+        .strip_suffix("れる")
+        .filter(|s| !s.is_empty())
+        .filter(|stem| is_ichidan(stem, &format!("{stem}る")))
+        .map(|_| token.lemma.clone())
+}
+
+/// A fused form read as the hypothetical of the original verb: `見れ` + `ば` (ADR 0007).
+fn fused_hypothetical(tokens: &[&Token], base: &str) -> bool {
+    let fused = tokens[0];
+    fused.surface.ends_with('れ')
+        && format!("{}る", fused.surface) == base
+        && tokens.get(1).is_some_and(|next| {
+            adjacent(fused, next)
+                && (next.surface.starts_with('ば') || next.surface.starts_with("ども"))
+        })
 }
 
 fn godan_irrealis(token: &Token) -> bool {
