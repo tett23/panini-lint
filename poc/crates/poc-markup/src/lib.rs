@@ -173,6 +173,7 @@ pub fn parse_document_with_emet(
         next_placeholder_id: 0,
         next_span_id: 0,
         next_sentence_id: 0,
+        dialogue_carry: None,
     };
 
     builder.scan();
@@ -238,7 +239,31 @@ struct MarkupBuilder<'a> {
     next_placeholder_id: u32,
     next_span_id: u32,
     next_sentence_id: u32,
+    /// A dialogue opened on an earlier line that closes on the line starting at `close_line`.
+    dialogue_carry: Option<DialogueCarry>,
 }
+
+/// A dialogue bracket left open at the end of a paragraph line (ADR 0007).
+#[derive(Clone, Copy)]
+struct DialogueCarry {
+    kind: SpanKind,
+    open: char,
+    close: char,
+    close_line: usize,
+}
+
+/// Where an unclosed opening bracket ends, found by looking ahead over the following lines.
+#[derive(Debug, PartialEq, Eq)]
+enum BracketEnd {
+    /// The next non-empty line starts with the same opening bracket.
+    Continued,
+    /// The line starting at this byte offset holds the unpaired closing bracket.
+    ClosedOn(usize),
+    Unclosed,
+}
+
+/// Non-empty lines counted after the opening line while looking for the closing bracket.
+const BRACKET_LOOKAHEAD_LINES: usize = 10;
 
 impl<'a> MarkupBuilder<'a> {
     fn scan(&mut self) {
@@ -427,7 +452,7 @@ impl<'a> MarkupBuilder<'a> {
                     if i > 0 {
                         self.projection.projected.push('\n');
                     }
-                    self.process_line_into_spans(cell_text, cell_off, SpanKind::Paragraph);
+                    self.process_line_into_spans(cell_text, cell_off, SpanKind::Paragraph, None);
                 }
                 continue;
             }
@@ -456,7 +481,7 @@ impl<'a> MarkupBuilder<'a> {
             }
 
             // Split Japanese dialogue brackets `「...」` and `『...』` from narration.
-            self.process_line_into_spans(content, content_offset, span_kind);
+            self.process_line_into_spans(content, content_offset, span_kind, Some(cursor));
         }
 
         while let Some(scope) = self.gm_scopes.pop() {
@@ -633,20 +658,51 @@ impl<'a> MarkupBuilder<'a> {
         });
     }
 
-    fn process_line_into_spans(&mut self, text: &str, base_offset: usize, base_kind: SpanKind) {
+    /// Split `「...」` and `『...』` from narration. `next_line` is the byte offset of the
+    /// following source line, from which an unclosed bracket looks ahead (`None` in table cells).
+    fn process_line_into_spans(
+        &mut self,
+        text: &str,
+        base_offset: usize,
+        base_kind: SpanKind,
+        next_line: Option<usize>,
+    ) {
+        let carry = self.dialogue_carry.take();
         if base_kind != SpanKind::Paragraph {
             self.process_inline_span(text, base_offset, base_kind, None, None);
             return;
         }
 
-        // Detect `speaker: 「...」` or standalone `「...」` / `『...』` dialogue spans.
         let mut idx = 0usize;
         let mut last_split = 0usize;
+        if let Some(carry) = carry {
+            if base_offset < carry.close_line {
+                self.dialogue_carry = Some(carry);
+                self.push_dialogue(text, base_offset, carry.kind, None);
+                return;
+            }
+            if let Some(close) = (base_offset == carry.close_line)
+                .then(|| unpaired_close(text, carry.open, carry.close))
+                .flatten()
+            {
+                let end = close + carry.close.len_utf8();
+                self.push_dialogue(&text[..end], base_offset, carry.kind, None);
+                idx = end;
+                last_split = end;
+            }
+        }
+
+        // Detect `speaker: 「...」` or standalone `「...」` / `『...』` dialogue spans.
         while idx < text.len() {
             let rest = &text[idx..];
             if rest.starts_with('「') || rest.starts_with('『') {
                 let open_ch = rest.chars().next().unwrap();
                 let close_ch = if open_ch == '「' { '」' } else { '』' };
+                let kind = if open_ch == '『' {
+                    SpanKind::Quote
+                } else {
+                    SpanKind::Dialogue
+                };
                 let speaker = detect_speaker_prefix(&text[last_split..idx]);
                 if idx > last_split {
                     self.process_inline_span(
@@ -660,25 +716,15 @@ impl<'a> MarkupBuilder<'a> {
                 let after_open = idx + open_ch.len_utf8();
                 if let Some(close_rel) = text[after_open..].find(close_ch) {
                     let close_end = after_open + close_rel + close_ch.len_utf8();
-                    let kind = if open_ch == '『' {
-                        SpanKind::Quote
-                    } else {
-                        SpanKind::Dialogue
-                    };
-                    let dialogue_reg = self
-                        .active_register
-                        .clone()
-                        .or_else(|| Some("colloquial".to_string()));
-                    self.process_inline_span(
-                        &text[idx..close_end],
-                        base_offset + idx,
-                        kind,
-                        speaker,
-                        dialogue_reg,
-                    );
+                    self.push_dialogue(&text[idx..close_end], base_offset + idx, kind, speaker);
                     idx = close_end;
                     last_split = close_end;
-                } else {
+                    continue;
+                }
+                let end = next_line.map_or(BracketEnd::Unclosed, |next| {
+                    bracket_end(self.input, self.format, next, open_ch, close_ch)
+                });
+                if end == BracketEnd::Unclosed {
                     self.structural_diagnostics.push(Diagnostic {
                         path: self.path.clone(),
                         range: ByteRange::new(
@@ -692,6 +738,17 @@ impl<'a> MarkupBuilder<'a> {
                     });
                     break;
                 }
+                if let BracketEnd::ClosedOn(close_line) = end {
+                    self.dialogue_carry = Some(DialogueCarry {
+                        kind,
+                        open: open_ch,
+                        close: close_ch,
+                        close_line,
+                    });
+                }
+                self.push_dialogue(&text[idx..], base_offset + idx, kind, speaker);
+                last_split = text.len();
+                break;
             } else {
                 let ch = rest.chars().next().unwrap();
                 idx += ch.len_utf8();
@@ -707,6 +764,21 @@ impl<'a> MarkupBuilder<'a> {
                 None,
             );
         }
+    }
+
+    /// A dialogue (`「`) or quotation (`『`) span in the active register, else `colloquial`.
+    fn push_dialogue(
+        &mut self,
+        text: &str,
+        base_offset: usize,
+        kind: SpanKind,
+        speaker: Option<String>,
+    ) {
+        let register = self
+            .active_register
+            .clone()
+            .or_else(|| Some("colloquial".to_string()));
+        self.process_inline_span(text, base_offset, kind, speaker, register);
     }
 
     fn process_inline_span(
@@ -1522,6 +1594,75 @@ fn is_non_training_register(reg: &str) -> bool {
         reg,
         "quote" | "weird" | "igen" | "xenoglossia" | "kuzushi" | "fragment" | "broken" | "monologue"
     )
+}
+
+/// Source lines from byte offset `start`, each with its own start offset and without `\r`.
+fn lines_from(input: &str, start: usize) -> impl Iterator<Item = (usize, &str)> {
+    input[start..].split('\n').scan(start, |offset, raw| {
+        let line_start = *offset;
+        *offset += raw.len() + 1;
+        Some((line_start, raw.strip_suffix('\r').unwrap_or(raw)))
+    })
+}
+
+/// A line that is not a paragraph line: the bracket lookahead stops there.
+fn ends_bracket_lookahead(line: &str, format: InputFormat) -> bool {
+    let trimmed = line.trim();
+    trimmed.starts_with('#')
+        || trimmed.starts_with('>')
+        || line.trim_start().starts_with("```")
+        || (matches!(format, InputFormat::Markdown | InputFormat::GolemGm)
+            && is_pipe_table_row(trimmed))
+        || (format == InputFormat::GolemGm
+            && (trimmed.starts_with('@') || trimmed.starts_with("%%") || trimmed == ":::"))
+}
+
+/// Byte offset of the first closing bracket in `line` not paired with an opening one before it.
+fn unpaired_close(line: &str, open: char, close: char) -> Option<usize> {
+    line.char_indices()
+        .scan(0usize, |depth, (offset, ch)| {
+            Some(if ch == open {
+                *depth += 1;
+                None
+            } else if ch == close && *depth == 0 {
+                Some(offset)
+            } else {
+                if ch == close {
+                    *depth -= 1;
+                }
+                None
+            })
+        })
+        .flatten()
+        .next()
+}
+
+/// Classify an opening bracket left unclosed at the end of a line by the lines from `next`.
+fn bracket_end(
+    input: &str,
+    format: InputFormat,
+    next: usize,
+    open: char,
+    close: char,
+) -> BracketEnd {
+    lines_from(input, next)
+        .filter(|(_, line)| !line.trim().is_empty())
+        .take(BRACKET_LOOKAHEAD_LINES)
+        .enumerate()
+        .find_map(|(index, (start, line))| {
+            if ends_bracket_lookahead(line, format) {
+                Some(BracketEnd::Unclosed)
+            } else if line.trim_start().starts_with(open) {
+                Some(if index == 0 {
+                    BracketEnd::Continued
+                } else {
+                    BracketEnd::Unclosed
+                })
+            } else {
+                unpaired_close(line, open, close).map(|_| BracketEnd::ClosedOn(start))
+            }
+        })
+        .unwrap_or(BracketEnd::Unclosed)
 }
 
 fn detect_speaker_prefix(prefix: &str) -> Option<String> {
