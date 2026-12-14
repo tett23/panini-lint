@@ -1243,6 +1243,29 @@ fn read_i16(bytes: &[u8], off: usize) -> i16 {
 mod tests {
     use super::*;
 
+    /// Regression: placing a branching node that found no free slot doubled the arrays, so
+    /// small dictionaries with many branching nodes never finished building.
+    #[test]
+    fn compiles_small_csv_with_many_branching_nodes() {
+        let kana: Vec<char> = "あいうえおかきくけこさしすせそたちつてとなにぬねの"
+            .chars()
+            .collect();
+        let csv: String = kana
+            .iter()
+            .flat_map(|a| kana.iter().map(move |b| format!("{a}{b}")))
+            .flat_map(|head| ["る", "れ", "れる", "ろ"].map(|tail| format!("{head}{tail}")))
+            .map(|surface| {
+                format!(
+                    "{surface},1,1,5000,,動詞,一般,*,*,下一段-ラ行,終止形-一般,ア,{surface},*\n"
+                )
+            })
+            .collect();
+        let dict = CompiledSystemDict::from_bytes(compile_sudachi_csv(&csv).unwrap()).unwrap();
+        let mut hits = Vec::new();
+        dict.lookup_prefixes("のあれる", &mut hits);
+        assert!(hits.iter().any(|hit| hit.surface == "のあれる"));
+    }
+
     #[test]
     fn compiles_sudachi_csv_and_performs_dat_prefix_lookup() {
         let csv = concat!(

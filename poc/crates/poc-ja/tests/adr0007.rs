@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use poc_core::ir::LangCode;
+use poc_core::ir::{DocumentIr, LangCode};
 use poc_ja::sys_dict::{CompiledSystemDict, compile_sudachi_csv_with_matrix};
 use poc_ja::{JaDictionaryStack, JaModelWeights, analyze_japanese, ja_usage};
 use poc_markup::{InputFormat, parse_document};
@@ -151,7 +151,11 @@ const VERBS: &[Lexeme] = &[
         "ワスレル",
         "忘れる",
         4000,
-        &[("忘れ", "連用形-一般", "ワスレ")],
+        &[
+            ("忘れ", "未然形-一般", "ワスレ"),
+            ("忘れ", "連用形-一般", "ワスレ"),
+            ("忘れれ", "仮定形-一般", "ワスレレ"),
+        ],
     ),
     verb("枯る", "下一段-ラ行", "カレル", "枯れる", 7000, &[]),
     verb("枯る", "文語下二段-ラ行", "カル", "枯る", 7000, &[]),
@@ -161,7 +165,11 @@ const VERBS: &[Lexeme] = &[
         "カレル",
         "枯れる",
         4000,
-        &[("枯れ", "連用形-一般", "カレ")],
+        &[
+            ("枯れ", "未然形-一般", "カレ"),
+            ("枯れ", "連用形-一般", "カレ"),
+            ("枯れれ", "仮定形-一般", "カレレ"),
+        ],
     ),
     verb("荒る", "下一段-ラ行", "アレル", "荒れる", 7000, &[]),
     verb("荒れる", "下一段-ラ行", "アレル", "荒れる", 4000, &[]),
@@ -255,7 +263,7 @@ fn compiled() -> Arc<CompiledSystemDict> {
     Arc::new(CompiledSystemDict::from_bytes(bin).unwrap())
 }
 
-fn ra_nuki(text: &str) -> Vec<String> {
+fn analyzed(text: &str) -> (JaDictionaryStack, DocumentIr) {
     let dict = JaDictionaryStack::standard_minimal().with_compiled_system(compiled());
     let mut parsed = parse_document(
         "draft.md",
@@ -265,13 +273,27 @@ fn ra_nuki(text: &str) -> Vec<String> {
         "base",
     );
     let _ = analyze_japanese(&mut parsed.ir, &dict, &JaModelWeights::neutral_base());
-    let tokens: Vec<_> = parsed
-        .ir
+    (dict, parsed.ir)
+}
+
+/// Surface and conjugation form of each morpheme.
+fn morphemes(text: &str) -> Vec<(String, String)> {
+    analyzed(text)
+        .1
+        .tokens
+        .iter()
+        .map(|t| (t.surface.clone(), t.conj_form.clone()))
+        .collect()
+}
+
+fn ra_nuki(text: &str) -> Vec<String> {
+    let (dict, ir) = analyzed(text);
+    let tokens: Vec<_> = ir
         .tokens
         .iter()
         .map(|t| format!("{}/{}/{}", t.surface, t.lemma, t.pos_detail))
         .collect();
-    ja_usage::check(&parsed.ir, &ja_usage::Settings::default(), &dict)
+    ja_usage::check(&ir, &ja_usage::Settings::default(), &dict)
         .into_iter()
         .filter(|d| d.code.as_str() == "ja-usage/ra-nuki")
         .map(|d| {
@@ -281,6 +303,17 @@ fn ra_nuki(text: &str) -> Vec<String> {
                 tokens
             )
         })
+        .collect()
+}
+
+/// Conjugation forms of the dictionary entries with exactly `surface`.
+fn forms(surface: &str) -> Vec<String> {
+    let dict = compiled();
+    let mut hits = Vec::new();
+    dict.lookup_prefixes(surface, &mut hits);
+    hits.iter()
+        .filter(|hit| hit.surface == surface)
+        .map(|hit| hit.conj_form.to_string())
         .collect()
 }
 
@@ -318,8 +351,28 @@ fn adr0007_i2_keeps_verbs_with_short_okurigana_headwords() {
     ] {
         assert_eq!(ra_nuki(text), Vec::<String>::new(), "{text}");
     }
+    // Each conjugated form of the verbs whose headwords omit okurigana.
+    for (text, surface, form) in [
+        ("忘れない。", "忘れ", "未然形"),
+        ("忘れた。", "忘れ", "連用形"),
+        ("忘れる。", "忘れる", "終止形"),
+        ("忘れれば。", "忘れれ", "仮定形"),
+        ("枯れない。", "枯れ", "未然形"),
+        ("枯れた。", "枯れ", "連用形"),
+        ("枯れる。", "枯れる", "終止形"),
+        ("枯れれば。", "枯れれ", "仮定形"),
+    ] {
+        // Without a connection matrix the analysis may pick either row of 忘れ, so the form
+        // is checked in the dictionary and the surface in the analysis.
+        assert!(
+            forms(surface).iter().any(|f| f.starts_with(form)),
+            "{surface}"
+        );
+        let found = morphemes(text);
+        assert!(found.iter().any(|(s, _)| s == surface), "{text}: {found:?}");
+        assert_eq!(ra_nuki(text), Vec::<String>::new(), "{text}");
+    }
 }
-
 #[test]
 fn adr0007_i3_still_reports_fused_potentials() {
     for (text, hit) in [
@@ -344,7 +397,10 @@ fn adr0007_i4_marks_only_rows_built_from_ichidan_readings() {
     for surface in [
         "忘れる",
         "忘れ",
+        "忘れれ",
         "枯れる",
+        "枯れ",
+        "枯れれ",
         "くれる",
         "くれれ",
         "いれる",
