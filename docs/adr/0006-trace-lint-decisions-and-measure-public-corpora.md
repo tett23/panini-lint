@@ -1,6 +1,6 @@
 # ADR 0006: lint の判定の過程を記録し、公開コーパスで誤警告と著者の表記の癖を測る
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
