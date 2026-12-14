@@ -9,7 +9,7 @@ textlint の再実装ではなく、文法による構文解析と、統計に�
 
 校正とプラグインの試作を `poc/` に置いている。
 これまでの検討は [docs/idea.md](docs/idea.md) にまとめてある。
-設計判断は `docs/adr/` にADRとして記録し、仕様は [docs/specifications.md](docs/specifications.md) に書く。
+設計判断は `docs/adr/` にADRとして記録し、仕様は [docs/specifications.md](docs/specifications.md) に、まだ無いものは [docs/roadmap.md](docs/roadmap.md) に書く。
 
 ## 誤字候補と和欧間のスペース
 
