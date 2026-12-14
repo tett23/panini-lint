@@ -1,4 +1,4 @@
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -383,8 +383,80 @@ fn line_surfaces(csv: &str) -> Vec<String> {
         .collect()
 }
 
+/// CSV line indices of verbs whose base form fuses the potential `れる` into an ichidan
+/// verb (ADR 0007): the base form `L` ends in `れる`, and a terminal row of `B` (`L` with
+/// `れる` replaced by `る`) of an ichidan conjugation type gives `L`'s reading when its final
+/// `ル` becomes `レル`, with the same normalized form.
+fn fused_potential_lines(csv: &str) -> BTreeSet<usize> {
+    let verbs: BTreeMap<usize, Vec<String>> = csv
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(",動詞,"))
+        .map(|(index, line)| {
+            (
+                index,
+                parse_csv_row(line.strip_suffix('\r').unwrap_or(line)),
+            )
+        })
+        .filter(|(_, cols)| cols.len() >= 13 && cols[5] == "動詞")
+        .collect();
+    let mut terminal: BTreeMap<&str, Vec<&Vec<String>>> = BTreeMap::new();
+    for cols in verbs.values().filter(|cols| cols[10].contains("終止")) {
+        terminal.entry(cols[0].as_str()).or_default().push(cols);
+    }
+    let reading = |cols: &Vec<String>| first_field(&cols[11]).map(str::to_string);
+    let norm = |cols: &Vec<String>| first_field(&cols[12]).unwrap_or(&cols[0]).to_string();
+    // The row of the base form: a numeric dictionary form names its line, `*` the row itself.
+    let base_rows = |index: usize, cols: &Vec<String>| -> Vec<&Vec<String>> {
+        match cols.get(13).map(|raw| raw.trim()) {
+            Some(raw) if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) => raw
+                .parse::<usize>()
+                .ok()
+                .and_then(|line| verbs.get(&line))
+                .into_iter()
+                .collect(),
+            None | Some("" | "*") => verbs.get(&index).into_iter().collect(),
+            Some(raw) => first_field(raw)
+                .and_then(|form| terminal.get(form))
+                .cloned()
+                .unwrap_or_default(),
+        }
+    };
+    let fused = |base: &Vec<String>| {
+        let Some(stem) = base[0].strip_suffix("れる").filter(|stem| !stem.is_empty()) else {
+            return false;
+        };
+        let Some(fused_reading) = reading(base) else {
+            return false;
+        };
+        terminal
+            .get(format!("{stem}る").as_str())
+            .into_iter()
+            .flatten()
+            .filter(|original| {
+                original[9].starts_with("上一段") || original[9].starts_with("下一段")
+            })
+            .any(|original| {
+                reading(original)
+                    .and_then(|r| r.strip_suffix('ル').map(|r| format!("{r}レル")))
+                    .is_some_and(|r| r == fused_reading)
+                    && norm(original) == norm(base)
+            })
+    };
+    verbs
+        .iter()
+        .filter(|(index, cols)| base_rows(**index, cols).into_iter().any(|base| fused(base)))
+        .map(|(index, _)| *index)
+        .collect()
+}
+
 fn compile(csv: &str, matrix_def: Option<&str>, format: DictFormat) -> Result<Vec<u8>, String> {
     let surfaces_by_line = line_surfaces(csv);
+    let fused_lines = if format == DictFormat::Pandat04 {
+        fused_potential_lines(csv)
+    } else {
+        BTreeSet::new()
+    };
     let mut per_surface: BTreeMap<String, Vec<PendingEntry>> = BTreeMap::new();
     let mut sig_to_cls: BTreeMap<String, u16> = BTreeMap::new();
     let mut raw_to_cls: BTreeMap<u16, u16> = BTreeMap::new();
@@ -465,7 +537,8 @@ fn compile(csv: &str, matrix_def: Option<&str>, format: DictFormat) -> Result<Ve
             || (pos1 == "動詞"
                 && pos2 == "非自立可能"
                 && conj_type.contains("下一段")
-                && norm_raw.contains("上一段"));
+                && norm_raw.contains("上一段"))
+            || fused_lines.contains(&line_idx);
         let is_saire = surface == "書かさ";
         if is_ranuki && !pos_detail.contains("ら抜き") {
             pos_detail.push_str("-ら抜き候補");
@@ -778,6 +851,8 @@ struct DatBuilder {
     free_next: Vec<usize>,
     free_prev: Vec<usize>,
     multi_cursor: usize,
+    /// One past the highest occupied slot.
+    high_water: usize,
 }
 
 impl DatBuilder {
@@ -791,6 +866,7 @@ impl DatBuilder {
             free_next: vec![0; cap],
             free_prev: vec![0; cap],
             multi_cursor: 1,
+            high_water: 1,
         };
         // Mark slot 0 (root) as permanently occupied.
         b.used[0] = true;
@@ -837,6 +913,7 @@ impl DatBuilder {
         self.free_prev[n] = p;
         self.used[idx] = true;
         self.check[idx] = parent;
+        self.high_water = self.high_water.max(idx + 1);
         if self.multi_cursor == idx {
             self.multi_cursor = n;
         }
@@ -892,8 +969,9 @@ impl DatBuilder {
             s = self.free_next[s];
         }
 
-        // Fallback: place cleanly at the current end and advance `multi_cursor`.
-        let begin = self.used.len();
+        // Fallback: place cleanly past the highest occupied slot and advance `multi_cursor`.
+        // Starting at the allocated length instead doubled the arrays on every fallback.
+        let begin = self.high_water;
         self.ensure_cap(begin + last_b + 2);
         for &b in edges {
             self.occupy(begin + (b as usize), parent);
@@ -1164,6 +1242,29 @@ fn read_i16(bytes: &[u8], off: usize) -> i16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression: placing a branching node that found no free slot doubled the arrays, so
+    /// small dictionaries with many branching nodes never finished building.
+    #[test]
+    fn compiles_small_csv_with_many_branching_nodes() {
+        let kana: Vec<char> = "あいうえおかきくけこさしすせそたちつてとなにぬねの"
+            .chars()
+            .collect();
+        let csv: String = kana
+            .iter()
+            .flat_map(|a| kana.iter().map(move |b| format!("{a}{b}")))
+            .flat_map(|head| ["る", "れ", "れる", "ろ"].map(|tail| format!("{head}{tail}")))
+            .map(|surface| {
+                format!(
+                    "{surface},1,1,5000,,動詞,一般,*,*,下一段-ラ行,終止形-一般,ア,{surface},*\n"
+                )
+            })
+            .collect();
+        let dict = CompiledSystemDict::from_bytes(compile_sudachi_csv(&csv).unwrap()).unwrap();
+        let mut hits = Vec::new();
+        dict.lookup_prefixes("のあれる", &mut hits);
+        assert!(hits.iter().any(|hit| hit.surface == "のあれる"));
+    }
 
     #[test]
     fn compiles_sudachi_csv_and_performs_dat_prefix_lookup() {

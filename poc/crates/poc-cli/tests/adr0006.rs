@@ -230,7 +230,7 @@ fn assert_i7(records: &[Value]) {
 fn adr0006_i1_i3_i4_empty_and_code_block_documents_have_no_candidates() {
     let fixture = Fixture::new();
     fixture.write("empty.md", "");
-    let code = "```\n私は窓を見る。\n```\n";
+    let code = "```\n私は本を確認することができる。\n```\n";
     fixture.write("code.md", code);
 
     let records = assert_i1(&fixture, &["--json", "empty.md"]);

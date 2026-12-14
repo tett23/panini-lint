@@ -1,0 +1,98 @@
+source	id	range	code	label	note
+aozora	051272	23537-23540	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	35127-35130	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	806488-806491	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001798	24074-24077	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	781654-781657	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	786281-786284	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	051272	28746-28749	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	164677-164680	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	777088-777091	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	798532-798535	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	729998-730001	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	746246-746249	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	771925-771928	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	789809-789812	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	662860-662863	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	704158-704161	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001797	16277-16280	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	734596-734599	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	713352-713355	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	004486	5439-5442	P01002	unclear	may be an intentionally open quotation or an error in the source edition
+aozora	001799	350919-350922	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	739306-739309	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	001799	302470-302473	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	046613	38512-38515	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	38457-38460	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	721317-721320	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	000475	1496-1499	P01002	false-alarm	narration closes more than 10 lines later
+aozora	001799	348214-348217	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	046613	23722-23725	P01002	false-alarm	multi-paragraph quotation left open by convention
+aozora	001799	725416-725419	P01002	false-alarm	multi-paragraph quotation continued across a section heading
+aozora	002518	15726-15750	P02004	acceptable	redundant-expression rule; することができる is the author's style
+aozora	043859	163417-163441	P02004	acceptable	redundant-expression rule; することができる is the author's style
+aozora	001797	27031-27037	ja-usage/ra-nuki	false-alarm	見れは is 見れば without dakuten, not ra-nuki
+aozora	001798	33542-33548	ja-usage/ra-nuki	false-alarm	classical 来れり (kitareri)
+aozora	051271	121101-121107	ja-usage/ra-nuki	false-alarm	classical imperative 来れ (kitare)
+aozora	000195	22163-22172	ja-usage/ra-nuki	false-alarm	塗みれた is the ichidan verb まみれる split after the kanji
+aozora	051271	121393-121399	ja-usage/ra-nuki	false-alarm	classical imperative 来れ (kitare)
+gutenberg	45919	109826-109827	P03001	acceptable	dialect in speech
+gutenberg	47975	49054-49055	P03001	acceptable	dialect in speech
+gutenberg	4036	51236-51238	P03001	error	typo: an for on
+gutenberg	4062	184165-184167	P03001	false-alarm	German an
+gutenberg	45919	109965-109966	P03001	acceptable	dialect in speech
+gutenberg	6800	2940651-2940653	P03001	false-alarm	German an
+gutenberg	45919	20743-20744	P03001	acceptable	dialect in speech
+gutenberg	4059	18312-18313	P03001	false-alarm	French a (à)
+gutenberg	9823	698940-698941	P03001	false-alarm	Italian a
+gutenberg	14191	237895-237896	P03001	error	typo: long a apprenticeship
+gutenberg	43199	207631-207632	P03001	acceptable	dialect in speech
+gutenberg	5101	85079-85081	P03001	error	typo: an for in
+gutenberg	36721	10636-10637	P03001	false-alarm	French a
+gutenberg	53085	196684-196685	P03001	false-alarm	letter A is read ei
+gutenberg	4059	122014-122015	P03001	false-alarm	French a (à)
+gutenberg	45919	620337-620338	P03001	acceptable	dialect in speech
+gutenberg	36721	197239-197241	P03001	false-alarm	archaic conjunction an (if)
+gutenberg	45919	207111-207112	P03001	error	typo: lot a of (transposed)
+gutenberg	53263	121330-121331	P03001	acceptable	dialect in speech
+gutenberg	45919	11686-11687	P03001	acceptable	dialect in speech
+gutenberg	9823	176678-176680	P03001	false-alarm	Latin an
+gutenberg	12050	305605-305607	P03001	false-alarm	Latin an
+gutenberg	6799	40741-40742	P03001	false-alarm	letter A is read ei
+gutenberg	34738	822782-822783	P03001	false-alarm	abbreviation A. M. (degree)
+gutenberg	53263	197933-197934	P03001	acceptable	dialect in speech
+gutenberg	6800	5366464-5366465	P03001	false-alarm	letter A is read ei
+gutenberg	45919	198810-198811	P03001	acceptable	dialect in speech
+gutenberg	47625	79902-79903	P03001	acceptable	dialect in speech
+gutenberg	43199	208069-208070	P03001	acceptable	dialect in speech
+gutenberg	48459	181957-181959	P03001	error	typo: an for as
+gutenberg	155	507182-507185	P03002	false-alarm	grammatical repetition (her her)
+gutenberg	42907	223856-223858	P03002	acceptable	transcriber note quoting the original error
+gutenberg	28449	244233-244236	P03002	false-alarm	grammatical repetition (are are)
+gutenberg	12734	211454-211459	P03002	false-alarm	grammatical repetition (there there's)
+gutenberg	37270	199783-199785	P03002	error	duplicated in
+gutenberg	53558	436300-436302	P03002	error	duplicated on
+gutenberg	47625	91595-91597	P03002	false-alarm	grammatical repetition (it it across clauses)
+gutenberg	4037	340572-340575	P03002	false-alarm	grammatical repetition (her her)
+gutenberg	43199	366968-366971	P03002	false-alarm	grammatical repetition (her her)
+gutenberg	58791	116643-116650	P03002	false-alarm	grammatical repetition (another another, ellipsis)
+gutenberg	155	587995-587998	P03002	false-alarm	grammatical repetition (her her)
+gutenberg	42974	159574-159577	P03002	false-alarm	grammatical repetition (yer yer)
+gutenberg	50975	162572-162575	P03002	false-alarm	onomatopoeia (pad pad)
+gutenberg	46075	109953-109955	P03002	false-alarm	grammatical repetition (caved in in)
+gutenberg	53263	471040-471042	P03002	false-alarm	interjection (ha ha)
+gutenberg	1438	1146237-1146240	P03002	false-alarm	grammatical repetition (her her)
+gutenberg	41139	454073-454075	P03002	false-alarm	hesitation (um um um)
+gutenberg	34738	885196-885200	P03002	false-alarm	intentional repetition in a title (wide wide)
+gutenberg	41139	211824-211829	P03002	false-alarm	onomatopoeia (gluck gluck)
+gutenberg	577	226953-226956	P03002	error	duplicated das in a Latin quotation
+gutenberg	6781	100320-100323	P03002	error	duplicated the
+gutenberg	36228	53371-53378	P03002	false-alarm	intentional repetition for emphasis (million million)
+gutenberg	39666	129689-129691	P03002	false-alarm	grammatical repetition (be in in)
+gutenberg	36228	93044-93051	P03002	false-alarm	grammatical repetition (another another, ellipsis)
+gutenberg	42974	365955-365962	P03002	false-alarm	proverb (never trouble trouble)
+gutenberg	12776	265610-265612	P03002	false-alarm	grammatical repetition (setting in in)
+gutenberg	12689	191392-191394	P03002	false-alarm	grammatical repetition (sail in in)
+gutenberg	47975	14583-14586	P03002	false-alarm	grammatical repetition (had had in dialect)
+gutenberg	6800	1659249-1659252	P03002	error	duplicated the
+gutenberg	155	681985-681988	P03002	false-alarm	grammatical repetition (you you)
