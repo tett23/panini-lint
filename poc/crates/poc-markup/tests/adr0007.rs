@@ -168,3 +168,54 @@ fn adr0007_i7_golem_lines_stop_the_lookahead() {
         assert_eq!(unclosed(&out), vec![0], "{src}");
     }
 }
+
+fn starts(src: &str, needles: &[&str]) -> Vec<u32> {
+    needles
+        .iter()
+        .map(|n| src.find(n).unwrap() as u32)
+        .collect()
+}
+
+#[test]
+fn adr0007_i6_inner_brackets_closed_later_are_not_reported() {
+    for src in [
+        "「A『B\nC』D」\n",
+        "「A\nB と「C\nD」\n",
+        "「A『B\n『C』」\n",
+    ] {
+        let out = parse(src);
+        assert_eq!(unclosed(&out), Vec::<u32>::new(), "{src}");
+        assert!(
+            spans(src, &out).iter().all(|s| s.1 != SpanKind::Paragraph),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn adr0007_i7_every_unclosed_bracket_in_a_line_is_classified() {
+    for (src, needles) in [
+        ("「A『B\nC」\n", &["『B"][..]),
+        ("「A\nB と『C\nD」\n", &["『C"][..]),
+        ("「A『B\n「C」\n", &["『B"][..]),
+        ("「A『B\n# 見出し\n", &["「A", "『B"][..]),
+        ("「A\nB」と『C\n# 見出し\n", &["『C"][..]),
+    ] {
+        let out = parse(src);
+        assert_eq!(unclosed(&out), starts(src, needles), "{src}");
+    }
+    let src = "「A\nB と「C\nD」\n";
+    let found = spans(src, &parse(src));
+    assert_eq!(
+        found.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(),
+        ["「A", "B と「C", "D」"]
+    );
+}
+
+#[test]
+fn adr0007_i7_only_a_fence_closing_line_stops_the_lookahead() {
+    let gm = |src: &str| parse_document("draft.gm", src, InputFormat::GolemGm, LangCode::Ja, "m");
+    assert_eq!(unclosed(&gm("「一行目\n:::\n」\n")), Vec::<u32>::new());
+    let src = "@style formal :::\n「一行目\n:::\n」\n";
+    assert_eq!(unclosed(&gm(src)), starts(src, &["「一行目"]));
+}

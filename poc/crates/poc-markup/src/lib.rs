@@ -678,6 +678,7 @@ impl<'a> MarkupBuilder<'a> {
         if let Some(carry) = carry {
             if base_offset < carry.close_line {
                 self.dialogue_carry = Some(carry);
+                self.report_unclosed(text, base_offset, next_line);
                 self.push_dialogue(text, base_offset, carry.kind, None);
                 return;
             }
@@ -686,6 +687,7 @@ impl<'a> MarkupBuilder<'a> {
                 .flatten()
             {
                 let end = close + carry.close.len_utf8();
+                self.report_unclosed(&text[..close], base_offset, next_line);
                 self.push_dialogue(&text[..end], base_offset, carry.kind, None);
                 idx = end;
                 last_split = end;
@@ -721,9 +723,7 @@ impl<'a> MarkupBuilder<'a> {
                     last_split = close_end;
                     continue;
                 }
-                let end = next_line.map_or(BracketEnd::Unclosed, |next| {
-                    bracket_end(self.input, self.format, next, open_ch, close_ch)
-                });
+                let end = self.bracket_end(next_line, open_ch, close_ch);
                 if end == BracketEnd::Unclosed {
                     self.structural_diagnostics.push(Diagnostic {
                         path: self.path.clone(),
@@ -736,6 +736,10 @@ impl<'a> MarkupBuilder<'a> {
                         message: format!("括弧 `{}` が閉じられていません", open_ch),
                         suggestion: None,
                     });
+                }
+                // Every other bracket left open in the rest of the line is classified too.
+                self.report_unclosed(&text[after_open..], base_offset + after_open, next_line);
+                if end == BracketEnd::Unclosed {
                     break;
                 }
                 if let BracketEnd::ClosedOn(close_line) = end {
@@ -763,6 +767,41 @@ impl<'a> MarkupBuilder<'a> {
                 None,
                 None,
             );
+        }
+    }
+
+    /// Classify an unclosed opening bracket by the lines from `next_line` (`None` in table
+    /// cells, which never look ahead).
+    fn bracket_end(&self, next_line: Option<usize>, open: char, close: char) -> BracketEnd {
+        let in_fence = self
+            .gm_scopes
+            .iter()
+            .any(|scope| matches!(scope, GmScopeMode::Fence { .. }));
+        next_line.map_or(BracketEnd::Unclosed, |next| {
+            bracket_end(self.input, self.format, in_fence, next, open, close)
+        })
+    }
+
+    /// Report `P01002` for each opening bracket in `text` that its own line does not close
+    /// and that the following lines neither continue nor close.
+    fn report_unclosed(&mut self, text: &str, base_offset: usize, next_line: Option<usize>) {
+        let unclosed: Vec<_> = unclosed_openers(text)
+            .into_iter()
+            .filter(|&(_, open)| {
+                let close = if open == '「' { '」' } else { '』' };
+                self.bracket_end(next_line, open, close) == BracketEnd::Unclosed
+            })
+            .collect();
+        for (offset, open) in unclosed {
+            let start = base_offset + offset;
+            self.structural_diagnostics.push(Diagnostic {
+                path: self.path.clone(),
+                range: ByteRange::new(start as u32, (start + open.len_utf8()) as u32),
+                severity: Severity::Error,
+                code: DiagnosticCode::builtin("P01002").unwrap(),
+                message: format!("括弧 `{}` が閉じられていません", open),
+                suggestion: None,
+            });
         }
     }
 
@@ -1605,8 +1644,9 @@ fn lines_from(input: &str, start: usize) -> impl Iterator<Item = (usize, &str)> 
     })
 }
 
-/// A line that is not a paragraph line: the bracket lookahead stops there.
-fn ends_bracket_lookahead(line: &str, format: InputFormat) -> bool {
+/// A line that is not a paragraph line: the bracket lookahead stops there. A `:::` line
+/// closes a Golem fence only inside one; elsewhere it is a paragraph line.
+fn ends_bracket_lookahead(line: &str, format: InputFormat, in_fence: bool) -> bool {
     let trimmed = line.trim();
     trimmed.starts_with('#')
         || trimmed.starts_with('>')
@@ -1614,7 +1654,9 @@ fn ends_bracket_lookahead(line: &str, format: InputFormat) -> bool {
         || (matches!(format, InputFormat::Markdown | InputFormat::GolemGm)
             && is_pipe_table_row(trimmed))
         || (format == InputFormat::GolemGm
-            && (trimmed.starts_with('@') || trimmed.starts_with("%%") || trimmed == ":::"))
+            && (trimmed.starts_with('@')
+                || trimmed.starts_with("%%")
+                || (in_fence && trimmed == ":::")))
 }
 
 /// Byte offset of the first closing bracket in `line` not paired with an opening one before it.
@@ -1637,10 +1679,30 @@ fn unpaired_close(line: &str, open: char, close: char) -> Option<usize> {
         .next()
 }
 
+/// Opening brackets in `text` with no closing bracket of their kind after them in `text`,
+/// pairing each closing bracket with the nearest open one before it.
+fn unclosed_openers(text: &str) -> Vec<(usize, char)> {
+    text.char_indices()
+        .fold(Vec::new(), |mut open: Vec<(usize, char)>, (offset, ch)| {
+            match ch {
+                '「' | '『' => open.push((offset, ch)),
+                '」' | '』' => {
+                    let opener = if ch == '」' { '「' } else { '『' };
+                    if let Some(index) = open.iter().rposition(|&(_, o)| o == opener) {
+                        open.remove(index);
+                    }
+                }
+                _ => {}
+            }
+            open
+        })
+}
+
 /// Classify an opening bracket left unclosed at the end of a line by the lines from `next`.
 fn bracket_end(
     input: &str,
     format: InputFormat,
+    in_fence: bool,
     next: usize,
     open: char,
     close: char,
@@ -1650,7 +1712,7 @@ fn bracket_end(
         .take(BRACKET_LOOKAHEAD_LINES)
         .enumerate()
         .find_map(|(index, (start, line))| {
-            if ends_bracket_lookahead(line, format) {
+            if ends_bracket_lookahead(line, format, in_fence) {
                 Some(BracketEnd::Unclosed)
             } else if line.trim_start().starts_with(open) {
                 Some(if index == 0 {
