@@ -1,6 +1,6 @@
 # ADR 0008: 常体と敬体の混在を前後の文末で判定する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

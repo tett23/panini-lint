@@ -1,6 +1,6 @@
 # ADR 0003: 日本語の語法と文体をプロジェクトごとに検査する
 
-Status: accepted
+Status: superseded [{"part":"style-mix の consistent の判定","by":["docs/adr/0008-judge-style-mix-by-neighboring-endings.md"]}]
 
 ## 文脈
 
