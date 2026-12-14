@@ -154,8 +154,8 @@ SudachiDict は、「ています」の「います」を、正規化表記 `坐
 
 A2 の上限は、試算の 66 件に、記録を当て直した試算と実際の解析の差を見込んで余裕を足した値である。
 試算は [ADR 0007](0007-suppress-false-alarms-found-in-public-corpora.md) の前の記録に基づく。
-ADR 0007 は段落を分けた台詞を会話文にし、地の文の文末を減らすので、この ADR は ADR 0007 の後に実装する。
-ADR 0007 の後の計測 (2026-12-15) では、`ja-usage/style-mix` の 173 件が会話文の範囲に移って消えたので、66 件の試算はさらに減る見込みであり、上限は変えない。
+[ADR 0007](0007-suppress-false-alarms-found-in-public-corpora.md) は段落を分けた台詞を会話文にし、地の文の文末を減らすので、この ADR は [ADR 0007](0007-suppress-false-alarms-found-in-public-corpora.md) の後に実装する。
+[ADR 0007](0007-suppress-false-alarms-found-in-public-corpora.md) の後の計測 (2026-12-15) では、`ja-usage/style-mix` の 173 件が会話文の範囲に移って消えたので、66 件の試算はさらに減る見込みであり、上限は変えない。
 
 ## テスト設計
 
