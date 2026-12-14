@@ -26,3 +26,30 @@ jobs:
           head: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           allow-status: true
           allow-links: true
+
+  corpus-scripts:
+    # Tests of the corpus scripts in bin/ (docs/adr/0006). Skipped when only documents changed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" "$HEAD" |
+            grep -v -E '^(docs/(adr|research|audits|benchmarks)/|docs/(specifications|roadmap|glossary)\.md$|(README|CONTRIBUTING)(\.md)?$)' |
+            grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.run == 'true'
+        run: sudo apt-get update && sudo apt-get install -y jq unzip
+      - if: steps.changes.outputs.run == 'true'
+        run: bin/tests/run

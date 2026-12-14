@@ -1,0 +1,36 @@
+#!/bin/sh
+# Run the shell tests of the corpus scripts (docs/adr/0006).
+# Usage: bin/tests/run [PATTERN]
+# Each function named adr<NNNN>_... in bin/tests/*.test.sh is one test. It runs in its own
+# shell with `set -eu`, in an empty directory $T, and fails when it exits non-zero.
+# PATTERN, if given, selects the tests whose names contain it.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+BIN=$(dirname "$here")
+FIXTURES=$here/fixtures
+export BIN FIXTURES
+pattern=${1:-}
+work=$(mktemp -d "${TMPDIR:-/tmp}/panini-tests.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+pass=0
+failed=0
+for file in "$here"/*.test.sh; do
+  for name in $(grep -E '^adr[0-9]{4}_[a-z0-9_]+\(\)' "$file" | sed 's/().*//'); do
+    case "$name" in *"$pattern"*) ;; *) continue ;; esac
+    T=$work/$name
+    mkdir "$T"
+    if T=$T sh -c 'set -eu; cd "$T"; . "$1"; . "$2"; "$3"' sh "$here/lib.sh" "$file" "$name" > "$work/$name.log" 2>&1; then
+      echo "ok   $name"
+      pass=$((pass + 1))
+    else
+      echo "FAIL $name"
+      sed 's/^/    /' "$work/$name.log"
+      failed=$((failed + 1))
+    fi
+  done
+done
+
+echo "$pass passed, $failed failed"
+[ "$failed" -eq 0 ] && [ "$pass" -gt 0 ]

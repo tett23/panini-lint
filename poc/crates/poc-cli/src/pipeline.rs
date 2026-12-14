@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -5,29 +6,37 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use poc_core::diag::{apply_fixes, sort_diagnostics, Diagnostic, DiagnosticCode, FixReport, Severity};
-use poc_core::hash::{hex_digest, Sha256};
+use poc_core::diag::{
+    Diagnostic, DiagnosticCode, FixReport, Severity, apply_fixes, diagnostic_order,
+    sort_diagnostics,
+};
+use poc_core::hash::{Sha256, hex_digest, sha256};
 use poc_core::ir::{DocumentIr, LangCode, SpanKind};
 use poc_core::plugin::{
-    build_plugin_input_stream, parse_plugin_bundle, validate_plugin_bundle, verify_sha256_lock,
-    PluginDescribeEntry, PluginMirrorMetric, PANINI_ABI_VERSION,
+    PANINI_ABI_VERSION, PluginDescribeEntry, PluginMirrorMetric, build_plugin_input_stream,
+    parse_plugin_bundle, validate_plugin_bundle, verify_sha256_lock,
 };
 use poc_core::prh::{PrhEngine, PrhEvalOptions, PrhLoadError};
 use poc_core::profile::{
-    filter_diagnostics_with_disable_priority, parse_emet_annotations, parse_panini_toml_with_disable_aliases,
-    EmetAnnotationRule, LintProfile,
+    EmetAnnotationRule, LintProfile, parse_emet_annotations,
+    parse_panini_toml_with_disable_aliases, profile_severity,
 };
 use poc_core::span::{ByteRange, LineIndex};
+use poc_core::trace::{
+    Fate, NoTrace, TraceCandidate, TraceDecision, TraceSink, TraceValue, VecTrace, object,
+    sort_decisions,
+};
 use poc_core::typo::{self, JaAlnumSpace, TypoModel};
 use poc_core::vm::UnifiedMatchVm;
 use poc_ja::ja_usage::{self, Settings as JaUsageSettings};
 use poc_ja::{
-    analyze_japanese, build_default_japanese_vm, JaDictionaryStack, JaMirrorStats, JaModelWeights,
+    JaDictionaryStack, JaMirrorStats, JaModelWeights, analyze_japanese, analyze_japanese_traced,
+    build_default_japanese_vm,
 };
 use poc_jbo::peg_vm::{PegGrammar, RuleId};
-use poc_jbo::{analyze_lojban, BridiFrame, LojbanGrammarProfile};
-use poc_markup::{extract_gm_imports, parse_document, parse_document_with_emet, InputFormat};
-use poc_multilingual::analyze_multilingual;
+use poc_jbo::{BridiFrame, LojbanGrammarProfile, analyze_lojban};
+use poc_markup::{InputFormat, extract_gm_imports, parse_document, parse_document_with_emet};
+use poc_multilingual::{analyze_multilingual, analyze_multilingual_traced};
 
 #[derive(Debug, Clone)]
 pub struct AnalysisConfig {
@@ -46,8 +55,12 @@ pub struct AnalysisConfig {
     pub plugin_data: BTreeMap<String, String>,
     pub plugin_sha256: BTreeMap<String, String>,
     pub prh_engine: Option<PrhEngine>,
+    /// The `--rules` files that `prh_engine` was loaded from.
+    pub prh_paths: Vec<PathBuf>,
     pub prh_variants: Vec<String>,
     pub typo_models: Vec<Arc<TypoModel>>,
+    /// SHA-256 of each `typo_models` file, in the same order.
+    pub typo_model_sha256: Vec<String>,
     pub ja_alnum_space: JaAlnumSpace,
 }
 
@@ -69,8 +82,10 @@ impl Default for AnalysisConfig {
             plugin_data: BTreeMap::new(),
             plugin_sha256: BTreeMap::new(),
             prh_engine: None,
+            prh_paths: Vec::new(),
             prh_variants: Vec::new(),
             typo_models: Vec::new(),
+            typo_model_sha256: Vec::new(),
             ja_alnum_space: JaAlnumSpace::Ignore,
         }
     }
@@ -83,7 +98,9 @@ fn normalize_fs_path(path: &str) -> Option<PathBuf> {
     let Some(uri_path) = path.strip_prefix("file://") else {
         return (!path.contains("://")).then(|| PathBuf::from(path));
     };
-    let uri_path = uri_path.strip_prefix("localhost").filter(|p| p.starts_with('/'))
+    let uri_path = uri_path
+        .strip_prefix("localhost")
+        .filter(|p| p.starts_with('/'))
         .unwrap_or(uri_path);
     if !uri_path.starts_with('/') {
         return None;
@@ -102,7 +119,11 @@ fn normalize_fs_path(path: &str) -> Option<PathBuf> {
     let path = String::from_utf8(decoded).ok()?;
     // A local Windows file URI puts a slash in front of the drive letter.
     #[cfg(windows)]
-    let path = if path.as_bytes().get(2) == Some(&b':') { &path[1..] } else { &path };
+    let path = if path.as_bytes().get(2) == Some(&b':') {
+        &path[1..]
+    } else {
+        &path
+    };
     Some(PathBuf::from(path))
 }
 
@@ -199,7 +220,8 @@ fn resolve_lint_profile(
 ) -> (LintProfile, Option<JaUsageSettings>, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let mut ja_usage = None;
-    let mut profile = if let Some(toml_path) = find_panini_toml(doc_path, cfg.style_profile_path.as_ref())
+    let mut profile = if let Some(toml_path) =
+        find_panini_toml(doc_path, cfg.style_profile_path.as_ref())
     {
         match fs::read_to_string(&toml_path) {
             Ok(toml_src) => {
@@ -230,7 +252,7 @@ fn resolve_lint_profile(
                         LintProfile::builtin(&cfg.profile_name)
                     }
                 }
-            },
+            }
             Err(e) => {
                 diags.push(Diagnostic {
                     path: doc_path.to_string(),
@@ -320,6 +342,13 @@ pub fn load_prh_engines(paths: &[PathBuf]) -> Result<Option<PrhEngine>, PrhLoadE
     Ok(merged)
 }
 
+/// Records of one document for `panini lint --trace` (ADR 0006).
+pub struct DocTrace {
+    pub options: Vec<(String, TraceValue)>,
+    pub decisions: Vec<TraceDecision>,
+    pub candidates: Vec<TraceCandidate>,
+}
+
 pub struct FullAnalysis {
     pub ir: DocumentIr,
     pub line_index: LineIndex,
@@ -328,6 +357,7 @@ pub struct FullAnalysis {
     pub diagnostics: Vec<Diagnostic>,
     pub plugin_descriptions: Vec<PluginDescribeEntry>,
     pub plugin_mirror_metrics: Vec<PluginMirrorMetric>,
+    pub trace: Option<DocTrace>,
 }
 
 /// Analyze a single document read-only (never mutating any trained model cache).
@@ -340,16 +370,8 @@ pub fn analyze_document(
     cfg: &AnalysisConfig,
 ) -> FullAnalysis {
     let model_hash = model.model_hash();
-    analyze_document_with_lazy_dict(
-        path,
-        input,
-        format,
-        &|| Ok(dict),
-        model,
-        &model_hash,
-        cfg,
-    )
-    .expect("infallible eager dict")
+    analyze_document_with_lazy_dict(path, input, format, &|| Ok(dict), model, &model_hash, cfg)
+        .expect("infallible eager dict")
 }
 
 /// Analyze a document while loading the Japanese system dictionary only if Japanese spans appear.
@@ -365,6 +387,204 @@ pub fn analyze_document_with_lazy_dict<'a, F>(
 where
     F: Fn() -> Result<&'a JaDictionaryStack, String>,
 {
+    analyze(
+        path,
+        input,
+        format,
+        get_dict,
+        model,
+        model_hash,
+        cfg,
+        &mut NoTrace,
+        false,
+    )
+}
+
+/// Like [`analyze_document_with_lazy_dict`], also keeping the records of `--trace`.
+pub fn analyze_document_traced<'a, F>(
+    path: &str,
+    input: &str,
+    format: InputFormat,
+    get_dict: &F,
+    model: &JaModelWeights,
+    model_hash: &str,
+    cfg: &AnalysisConfig,
+) -> Result<FullAnalysis, String>
+where
+    F: Fn() -> Result<&'a JaDictionaryStack, String>,
+{
+    let mut sink = VecTrace::default();
+    let mut analysis = analyze(
+        path, input, format, get_dict, model, model_hash, cfg, &mut sink, true,
+    )?;
+    if let Some(trace) = &mut analysis.trace {
+        trace.decisions = sink.0;
+        sort_decisions(&mut trace.decisions);
+    }
+    Ok(analysis)
+}
+
+type Source = Cow<'static, str>;
+
+/// A diagnostic candidate before the four narrowing steps.
+struct Candidate {
+    diagnostic: Diagnostic,
+    source: Source,
+    superseded_by: Option<&'static str>,
+}
+
+fn tag(diags: Vec<Diagnostic>, source: &'static str) -> impl Iterator<Item = Candidate> {
+    diags.into_iter().map(move |diagnostic| Candidate {
+        diagnostic,
+        source: Cow::Borrowed(source),
+        superseded_by: None,
+    })
+}
+
+fn path_value(path: &Path) -> TraceValue {
+    path.to_string_lossy().into_owned().into()
+}
+
+/// The `options` of the `trace` row: every `AnalysisConfig` field, then the document's settings.
+fn trace_options(
+    cfg: &AnalysisConfig,
+    ja_usage: bool,
+    dictionary: Option<&JaDictionaryStack>,
+) -> Vec<(String, TraceValue)> {
+    let strings =
+        |items: &[String]| TraceValue::List(items.iter().map(|s| s.as_str().into()).collect());
+    let named = |items: Vec<(&str, TraceValue)>, value_key: &str| {
+        TraceValue::List(
+            items
+                .into_iter()
+                .map(|(name, value)| {
+                    TraceValue::Object(object([("name", name.into()), (value_key, value)]))
+                })
+                .collect(),
+        )
+    };
+    let system = dictionary.and_then(|d| d.compiled_system.as_deref());
+    object([
+        ("lang", cfg.default_lang.as_str().into()),
+        (
+            "jbo_grammar",
+            match cfg.jbo_profile {
+                LojbanGrammarProfile::ZantufaCompat => "zantufa",
+                LojbanGrammarProfile::CllStrict => "cll",
+            }
+            .into(),
+        ),
+        (
+            "grammar",
+            cfg.custom_peg_grammar.as_deref().map(path_value).into(),
+        ),
+        (
+            "suppress_dialogue_normative",
+            cfg.suppress_dialogue_normative.into(),
+        ),
+        ("no_notices", cfg.silence_notices.into()),
+        ("silence_info", cfg.silence_info.into()),
+        ("profile", cfg.profile_name.as_str().into()),
+        (
+            "config",
+            cfg.style_profile_path.as_deref().map(path_value).into(),
+        ),
+        (
+            "emet",
+            TraceValue::List(cfg.emet_paths.iter().map(|p| path_value(p)).collect()),
+        ),
+        ("disable", strings(&cfg.disabled_rules)),
+        (
+            "wasi_plugins",
+            named(
+                cfg.wasi_plugins
+                    .iter()
+                    .map(|(n, p)| (n.as_str(), path_value(p)))
+                    .collect(),
+                "path",
+            ),
+        ),
+        (
+            "pipe_plugins",
+            named(
+                cfg.pipe_plugins
+                    .iter()
+                    .map(|(n, c)| (n.as_str(), c.as_str().into()))
+                    .collect(),
+                "command",
+            ),
+        ),
+        (
+            "plugin_data",
+            named(
+                cfg.plugin_data
+                    .iter()
+                    .map(|(n, data)| (n.as_str(), hex_digest(&sha256(data.as_bytes())).into()))
+                    .collect(),
+                "sha256",
+            ),
+        ),
+        (
+            "plugin_sha256",
+            named(
+                cfg.plugin_sha256
+                    .iter()
+                    .map(|(n, h)| (n.as_str(), h.as_str().into()))
+                    .collect(),
+                "sha256",
+            ),
+        ),
+        (
+            "rules",
+            TraceValue::List(cfg.prh_paths.iter().map(|p| path_value(p)).collect()),
+        ),
+        ("variants", strings(&cfg.prh_variants)),
+        (
+            "typo_models",
+            TraceValue::List(
+                cfg.typo_models
+                    .iter()
+                    .zip(&cfg.typo_model_sha256)
+                    .map(|(model, sha)| {
+                        TraceValue::Object(object([
+                            ("lang", model.language().as_str().into()),
+                            ("sha256", sha.as_str().into()),
+                        ]))
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "ja_alnum_space",
+            match cfg.ja_alnum_space {
+                JaAlnumSpace::Require => "require",
+                JaAlnumSpace::Forbid => "forbid",
+                JaAlnumSpace::Ignore => "ignore",
+            }
+            .into(),
+        ),
+        ("ja_usage", ja_usage.into()),
+        ("dict", system.map(|s| s.dict_hash().to_string()).into()),
+        ("dict_format", system.map(|s| s.format().as_str()).into()),
+    ])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn analyze<'a, F, S>(
+    path: &str,
+    input: &str,
+    format: InputFormat,
+    get_dict: &F,
+    model: &JaModelWeights,
+    model_hash: &str,
+    cfg: &AnalysisConfig,
+    sink: &mut S,
+    record: bool,
+) -> Result<FullAnalysis, String>
+where
+    F: Fn() -> Result<&'a JaDictionaryStack, String>,
+    S: TraceSink,
+{
     let (emet_rules, emet_diags) = collect_emet_rules(path, input, format, &cfg.emet_paths);
     let (lint_profile, ja_usage, profile_diags) = resolve_lint_profile(path, cfg, &emet_rules);
 
@@ -376,9 +596,13 @@ where
         model_hash,
         &emet_rules,
     );
-    let mut diags = parsed.structural_diagnostics;
-    diags.extend(emet_diags);
-    diags.extend(profile_diags);
+    let mut diags: Vec<Candidate> = tag(
+        std::mem::take(&mut parsed.structural_diagnostics),
+        "structure",
+    )
+    .collect();
+    diags.extend(tag(emet_diags, "config"));
+    diags.extend(tag(profile_diags, "config"));
 
     let has_ja = parsed.ir.spans.iter().any(|s| {
         s.lang == LangCode::Ja && !matches!(s.kind, SpanKind::CodeBlock | SpanKind::Frontmatter)
@@ -386,8 +610,8 @@ where
 
     let dictionary = if has_ja { Some(get_dict()?) } else { None };
     let ja_stats = if let Some(dict) = dictionary {
-        let (stats, ja_extra) = analyze_japanese(&mut parsed.ir, dict, model);
-        diags.extend(ja_extra);
+        let (stats, ja_extra) = analyze_japanese_traced(&mut parsed.ir, dict, model, sink);
+        diags.extend(tag(ja_extra, "ja"));
         stats
     } else {
         JaMirrorStats {
@@ -404,26 +628,57 @@ where
         }
     };
 
-    diags.extend(analyze_multilingual(&mut parsed.ir));
+    let multilingual = analyze_multilingual_traced(&mut parsed.ir, sink);
+    diags.extend(multilingual.into_iter().map(|diagnostic| {
+        let lang = parsed
+            .ir
+            .spans
+            .iter()
+            .find(|s| {
+                s.source_range.start <= diagnostic.range.start
+                    && diagnostic.range.start < s.source_range.end
+            })
+            .map_or("en", |s| s.lang.as_str());
+        Candidate {
+            diagnostic,
+            source: Cow::Borrowed(lang),
+            superseded_by: None,
+        }
+    }));
     if !cfg.typo_models.is_empty() || cfg.ja_alnum_space != JaAlnumSpace::Ignore {
         let models: Vec<_> = cfg.typo_models.iter().map(Arc::as_ref).collect();
-        diags.extend(typo::diagnostics(input, &parsed.ir, &models, cfg.ja_alnum_space));
+        diags.extend(tag(
+            typo::diagnostics_traced(input, &parsed.ir, &models, cfg.ja_alnum_space, sink),
+            "typo",
+        ));
     }
 
     let (bridi_frames, jbo_diags) = analyze_lojban(&mut parsed.ir, cfg.jbo_profile);
-    diags.extend(jbo_diags);
+    diags.extend(tag(jbo_diags, "jbo"));
 
     let vm: UnifiedMatchVm = build_default_japanese_vm(cfg.suppress_dialogue_normative);
-    let mut vm_diags = vm.evaluate(&parsed.ir);
+    let mut vm_diags: Vec<Candidate> = tag(vm.evaluate(&parsed.ir), "vm").collect();
+    let ja_usage_enabled = ja_usage.is_some();
     if let Some(settings) = ja_usage {
-        vm_diags.retain(|d| !matches!(d.code.as_str(), "P02002" | "P02003"));
+        for candidate in &mut vm_diags {
+            if matches!(candidate.diagnostic.code.as_str(), "P02002" | "P02003") {
+                candidate.superseded_by = Some(ja_usage::NAME);
+            }
+        }
         if let Some(dictionary) = dictionary {
-            diags.extend(ja_usage::check(&parsed.ir, &settings, dictionary));
+            diags.extend(tag(
+                ja_usage::check_traced(&parsed.ir, &settings, dictionary, sink),
+                "ja-usage",
+            ));
         }
     }
     if let Some(prh) = &cfg.prh_engine {
         // Explicit `prh.yml` (`--rules`) supersedes built-in placeholder `P02004` demo rules.
-        vm_diags.retain(|d| d.code.as_str() != "P02004");
+        for candidate in &mut vm_diags {
+            if candidate.superseded_by.is_none() && candidate.diagnostic.code.as_str() == "P02004" {
+                candidate.superseded_by = Some("prh");
+            }
+        }
         diags.extend(vm_diags);
         let mut variants = cfg.prh_variants.clone();
         let jbo_var = match cfg.jbo_profile {
@@ -433,45 +688,45 @@ where
         if !variants.iter().any(|v| v == jbo_var) {
             variants.push(jbo_var.to_string());
         }
-        diags.extend(prh.evaluate_with_options(&parsed.ir, &PrhEvalOptions { variants }));
+        diags.extend(tag(
+            prh.evaluate_with_options(&parsed.ir, &PrhEvalOptions { variants }),
+            "prh",
+        ));
     } else {
         diags.extend(vm_diags);
     }
 
     // Optional external `.peg` grammar validation (Extension Point #2).
     if let Some(grammar_path) = &cfg.custom_peg_grammar {
-        match fs::read_to_string(grammar_path)
+        let peg_diag = match fs::read_to_string(grammar_path)
             .map_err(|e| format!("文法読込エラー: {}", e))
             .and_then(|src| PegGrammar::compile_peg(&src))
         {
-            Ok(peg) => {
-                if let Err(err_pos) = peg.parse(RuleId(0), input.trim()) {
-                    let pos = (err_pos as usize).min(input.len()) as u32;
-                    diags.push(Diagnostic {
-                        path: path.to_string(),
-                        range: ByteRange::new(pos, pos),
-                        severity: Severity::Error,
-                        code: DiagnosticCode::builtin("P04001").unwrap(),
-                        message: format!(
-                            "外部 PEG 文法 (`{}`) での解析がバイト位置 {} で失敗しました",
-                            grammar_path.display(),
-                            err_pos
-                        ),
-                        suggestion: None,
-                    });
-                }
-            }
-            Err(err) => {
-                diags.push(Diagnostic {
+            Ok(peg) => peg.parse(RuleId(0), input.trim()).err().map(|err_pos| {
+                let pos = (err_pos as usize).min(input.len()) as u32;
+                Diagnostic {
                     path: path.to_string(),
-                    range: ByteRange::new(0, 0),
+                    range: ByteRange::new(pos, pos),
                     severity: Severity::Error,
                     code: DiagnosticCode::builtin("P04001").unwrap(),
-                    message: err,
+                    message: format!(
+                        "外部 PEG 文法 (`{}`) での解析がバイト位置 {} で失敗しました",
+                        grammar_path.display(),
+                        err_pos
+                    ),
                     suggestion: None,
-                });
-            }
-        }
+                }
+            }),
+            Err(err) => Some(Diagnostic {
+                path: path.to_string(),
+                range: ByteRange::new(0, 0),
+                severity: Severity::Error,
+                code: DiagnosticCode::builtin("P04001").unwrap(),
+                message: err,
+                suggestion: None,
+            }),
+        };
+        diags.extend(tag(peg_diag.into_iter().collect(), "peg"));
     }
 
     let mut plugin_descriptions = Vec::new();
@@ -481,6 +736,14 @@ where
     let doc_len = input.len() as u32;
     if !cfg.wasi_plugins.is_empty() || !cfg.pipe_plugins.is_empty() {
         let ir_jsonl = parsed.ir.to_jsonl();
+        let plugin = |name: &str, found: Vec<Diagnostic>| {
+            let source: Source = Cow::Owned(format!("plugin:{name}"));
+            found.into_iter().map(move |diagnostic| Candidate {
+                diagnostic,
+                source: source.clone(),
+                superseded_by: None,
+            })
+        };
 
         for (name, wasm_path) in &cfg.wasi_plugins {
             // Verify lock SHA-256 before executing `.wasm` if pinned (Aleph ADR 0120).
@@ -489,92 +752,152 @@ where
                     Ok(bytes) => {
                         if let Some(mismatch) = verify_sha256_lock(name, path, &bytes, expected_hex)
                         {
-                            diags.push(mismatch);
+                            diags.extend(plugin(name, vec![mismatch]));
                             continue;
                         }
                     }
                     Err(e) => {
-                        diags.push(Diagnostic {
-                            path: path.to_string(),
-                            range: ByteRange::new(0, 0),
-                            severity: Severity::Error,
-                            code: DiagnosticCode::builtin("P06009").unwrap(),
-                            message: format!("プラグイン `{}` の読込に失敗: {}", name, e),
-                            suggestion: None,
-                        });
+                        diags.extend(plugin(
+                            name,
+                            vec![Diagnostic {
+                                path: path.to_string(),
+                                range: ByteRange::new(0, 0),
+                                severity: Severity::Error,
+                                code: DiagnosticCode::builtin("P06009").unwrap(),
+                                message: format!("プラグイン `{}` の読込に失敗: {}", name, e),
+                                suggestion: None,
+                            }],
+                        ));
                         continue;
                     }
                 }
             }
 
-            let stream = build_plugin_input_stream(
-                &ir_jsonl,
-                cfg.plugin_data.get(name).map(|s| s.as_str()),
-            );
+            let stream =
+                build_plugin_input_stream(&ir_jsonl, cfg.plugin_data.get(name).map(|s| s.as_str()));
             match run_wasi_plugin(wasm_path, &stream) {
                 Ok(raw) => {
                     let bundle = parse_plugin_bundle(name, &raw);
-                    diags.extend(validate_plugin_bundle(
+                    diags.extend(plugin(
                         name,
-                        PANINI_ABI_VERSION,
-                        doc_len,
-                        &parsed.ir,
-                        &bundle,
+                        validate_plugin_bundle(
+                            name,
+                            PANINI_ABI_VERSION,
+                            doc_len,
+                            &parsed.ir,
+                            &bundle,
+                        ),
                     ));
                     plugin_descriptions.extend(bundle.descriptions);
                     plugin_mirror_metrics.extend(bundle.mirror_metrics);
                 }
                 Err(err) => {
-                    diags.push(Diagnostic {
-                        path: path.to_string(),
-                        range: ByteRange::new(0, 0),
-                        severity: Severity::Error,
-                        code: DiagnosticCode::builtin("P06009").unwrap(),
-                        message: format!("WASI プラグイン `{}` 実行失敗: {}", name, err),
-                        suggestion: None,
-                    });
+                    diags.extend(plugin(
+                        name,
+                        vec![Diagnostic {
+                            path: path.to_string(),
+                            range: ByteRange::new(0, 0),
+                            severity: Severity::Error,
+                            code: DiagnosticCode::builtin("P06009").unwrap(),
+                            message: format!("WASI プラグイン `{}` 実行失敗: {}", name, err),
+                            suggestion: None,
+                        }],
+                    ));
                 }
             }
         }
 
         for (name, cmd) in &cfg.pipe_plugins {
-            let stream = build_plugin_input_stream(
-                &ir_jsonl,
-                cfg.plugin_data.get(name).map(|s| s.as_str()),
-            );
+            let stream =
+                build_plugin_input_stream(&ir_jsonl, cfg.plugin_data.get(name).map(|s| s.as_str()));
             match run_pipe_plugin(cmd, &stream) {
                 Ok(raw) => {
                     let bundle = parse_plugin_bundle(name, &raw);
-                    diags.extend(validate_plugin_bundle(
+                    diags.extend(plugin(
                         name,
-                        PANINI_ABI_VERSION,
-                        doc_len,
-                        &parsed.ir,
-                        &bundle,
+                        validate_plugin_bundle(
+                            name,
+                            PANINI_ABI_VERSION,
+                            doc_len,
+                            &parsed.ir,
+                            &bundle,
+                        ),
                     ));
                     plugin_descriptions.extend(bundle.descriptions);
                     plugin_mirror_metrics.extend(bundle.mirror_metrics);
                 }
                 Err(err) => {
-                    diags.push(Diagnostic {
-                        path: path.to_string(),
-                        range: ByteRange::new(0, 0),
-                        severity: Severity::Error,
-                        code: DiagnosticCode::builtin("P06009").unwrap(),
-                        message: format!("パイププラグイン `{}` 実行失敗: {}", name, err),
-                        suggestion: None,
-                    });
+                    diags.extend(plugin(
+                        name,
+                        vec![Diagnostic {
+                            path: path.to_string(),
+                            range: ByteRange::new(0, 0),
+                            severity: Severity::Error,
+                            code: DiagnosticCode::builtin("P06009").unwrap(),
+                            message: format!("パイププラグイン `{}` 実行失敗: {}", name, err),
+                            suggestion: None,
+                        }],
+                    ));
                 }
             }
         }
     }
 
-    diags = filter_diagnostics_with_disable_priority(
-        &parsed.ir, diags, &lint_profile, &emet_rules, |code| code.starts_with("ja-usage/"),
-    );
-    diags.retain(|d| d.severity.is_publishable(cfg.silence_notices, cfg.silence_info));
+    // Narrow the candidates: superseded, disabled (profile, Emet, `--disable`), silenced.
+    let prefer_disable = |code: &str| code.starts_with("ja-usage/");
+    let fates: Vec<Fate> = diags
+        .iter()
+        .map(|c| match c.superseded_by {
+            Some(by) => Fate::Superseded { by: by.to_string() },
+            None => match profile_severity(
+                &parsed.ir,
+                &c.diagnostic,
+                &lint_profile,
+                &emet_rules,
+                &prefer_disable,
+            ) {
+                None => Fate::Disabled,
+                Some(severity)
+                    if !severity.is_publishable(cfg.silence_notices, cfg.silence_info) =>
+                {
+                    Fate::Silenced
+                }
+                Some(severity) => Fate::Emitted { severity },
+            },
+        })
+        .collect();
+    let candidates = record.then(|| {
+        let mut order: Vec<usize> = (0..diags.len()).collect();
+        order.sort_by(|&a, &b| diagnostic_order(&diags[a].diagnostic, &diags[b].diagnostic));
+        order
+            .into_iter()
+            .enumerate()
+            .map(|(id, index)| TraceCandidate {
+                id: id as u32,
+                source: diags[index].source.to_string(),
+                diagnostic: diags[index].diagnostic.clone(),
+                fate: fates[index].clone(),
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut diags: Vec<Diagnostic> = diags
+        .into_iter()
+        .zip(fates)
+        .filter_map(|(c, fate)| match fate {
+            Fate::Emitted { severity } => Some(Diagnostic {
+                severity,
+                ..c.diagnostic
+            }),
+            _ => None,
+        })
+        .collect();
     sort_diagnostics(&mut diags);
 
+    let trace = candidates.map(|candidates| DocTrace {
+        options: trace_options(cfg, ja_usage_enabled, dictionary),
+        decisions: Vec::new(),
+        candidates,
+    });
     let line_index = LineIndex::new(input);
     Ok(FullAnalysis {
         ir: parsed.ir,
@@ -584,6 +907,7 @@ where
         diagnostics: diags,
         plugin_descriptions,
         plugin_mirror_metrics,
+        trace,
     })
 }
 
@@ -645,7 +969,10 @@ pub fn train_or_load_cached(
 }
 
 pub fn serialize_model(m: &JaModelWeights) -> String {
-    let mut out = format!("H\t{}\t{}\t{}\n", m.profile_id, m.seed, m.training_token_count);
+    let mut out = format!(
+        "H\t{}\t{}\t{}\n",
+        m.profile_id, m.seed, m.training_token_count
+    );
     for (k, v) in &m.vocab_bonus_milli {
         out.push_str(&format!("V\t{}\t{}\n", k, v));
     }

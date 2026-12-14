@@ -11,24 +11,26 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 
-use std::io::Read;
 use poc_core::diag::{diag_to_json, explain_builtin};
+use poc_core::hash::{hex_digest, sha256};
 use poc_core::ir::{DocumentIr, LangCode, PosCategory, SpanKind};
-use poc_core::typo::{JaAlnumSpace, TypoModel, TYPO_CODE};
-use poc_ja::sys_dict::{compile_sudachi_csv_with_matrix, CompiledSystemDict};
+use poc_core::trace::DocumentTrace;
+use poc_core::typo::{JaAlnumSpace, TYPO_CODE, TypoModel};
+use poc_ja::sys_dict::{CompiledSystemDict, compile_sudachi_csv_with_matrix};
 use poc_ja::{JaDictionaryStack, JaModelWeights};
 use poc_jbo::LojbanGrammarProfile;
 use poc_markup::InputFormat;
 use poc_viz::{
-    format_bridi_table, format_deps_json_filtered, format_deps_mermaid_filtered,
-    format_deps_tree_filtered, format_gau_melbi, format_mermaid, format_mirror_report,
-    format_spans_tree, DepFilter, VizLojbanOptions,
+    DepFilter, VizLojbanOptions, format_bridi_table, format_deps_json_filtered,
+    format_deps_mermaid_filtered, format_deps_tree_filtered, format_gau_melbi, format_mermaid,
+    format_mirror_report, format_spans_tree,
 };
+use std::io::Read;
 
-use crate::lsp::{run_stdio_lsp, LspState};
+use crate::lsp::{LspState, run_stdio_lsp};
 use crate::pipeline::{
-    analyze_document_with_lazy_dict, apply_analysis_fixes, load_prh_engines,
-    train_or_load_cached, AnalysisConfig, FullAnalysis,
+    AnalysisConfig, FullAnalysis, analyze_document_traced, analyze_document_with_lazy_dict,
+    apply_analysis_fixes, load_prh_engines, train_or_load_cached,
 };
 
 fn main() {
@@ -41,7 +43,13 @@ fn main() {
     let sub = args[1].as_str();
     match sub {
         "--help" | "-h" => print_usage(),
-        "lint" if args.get(2).is_some_and(|arg| arg == "--help" || arg == "-h") => print_usage(),
+        "lint"
+            if args
+                .get(2)
+                .is_some_and(|arg| arg == "--help" || arg == "-h") =>
+        {
+            print_usage()
+        }
         "explain" => cmd_explain(&args[2..]),
         "dict-build" => cmd_dict_build(&args[2..]),
         "lsp" => cmd_lsp(&args[2..]),
@@ -77,6 +85,8 @@ fn print_usage() {
         panini typo-evaluate <MODEL> <GOLD>\n  \
         --typo-model <FILE>  Load an offline typo model for its language. Repeat for additional languages.\n  \
         --ja-alnum-space <MODE>  Require, forbid, or ignore spaces at Japanese-alphanumeric boundaries (default: ignore).\n  \
+        --trace         Write how each diagnostic was decided, as JSONL, to stdout instead of the usual diagnostics.\n  \
+        --trace=<FILE>  Write the same JSONL to FILE. Output on stdout is unchanged.\n  \
         panini explain <CODE>\n  \
         panini lsp [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG]"
     );
@@ -147,7 +157,7 @@ fn cmd_dict_build(rest: &[String]) {
             process::exit(1);
         }
     };
-    let parsed = CompiledSystemDict::from_bytes(bin.clone()).expect("compiled valid PANDAT03");
+    let parsed = CompiledSystemDict::from_bytes(bin.clone()).expect("compiled valid PANDAT04");
     if let Some(parent) = out_path.parent() {
         if !parent.as_os_str().is_empty() {
             let _ = fs::create_dir_all(parent);
@@ -170,7 +180,10 @@ fn cmd_dict_build(rest: &[String]) {
     );
 }
 
-fn load_system_dictionary(explicit: Option<&Path>, verify: bool) -> Result<JaDictionaryStack, String> {
+fn load_system_dictionary(
+    explicit: Option<&Path>,
+    verify: bool,
+) -> Result<JaDictionaryStack, String> {
     let mut stack = JaDictionaryStack::standard_minimal();
     let candidate = if let Some(p) = explicit {
         Some((p.to_path_buf(), true))
@@ -184,11 +197,13 @@ fn load_system_dictionary(explicit: Option<&Path>, verify: bool) -> Result<JaDic
             }
         }
         if let Some(home) = env::var_os("HOME") {
-            defaults.push(
-                PathBuf::from(home).join(".local/share/panini/sudachi_small.panini.dict"),
-            );
+            defaults
+                .push(PathBuf::from(home).join(".local/share/panini/sudachi_small.panini.dict"));
         }
-        defaults.into_iter().find(|p| p.exists()).map(|p| (p, false))
+        defaults
+            .into_iter()
+            .find(|p| p.exists())
+            .map(|p| (p, false))
     };
 
     if let Some((path, strict)) = candidate {
@@ -496,8 +511,7 @@ fn paragraph_byte_ranges(ir: &DocumentIr, text: &str) -> Vec<(u32, u32)> {
         if s >= e {
             continue;
         }
-        let merge_with_prev =
-            prev_end.is_some_and(|pe| s >= pe && !has_blank_line(&text[pe..s]));
+        let merge_with_prev = prev_end.is_some_and(|pe| s >= pe && !has_blank_line(&text[pe..s]));
         if merge_with_prev {
             if let Some(last) = ranges.last_mut() {
                 last.1 = last.1.max(e as u32);
@@ -565,6 +579,8 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
     let mut dict_path: Option<PathBuf> = None;
     let mut verify_dict = false;
     let mut requested_jobs: Option<usize> = None;
+    let mut trace_stdout = false;
+    let mut trace_path: Option<String> = None;
 
     let mut i = 0usize;
     while i < rest.len() {
@@ -577,19 +593,39 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
                 verify_dict = true;
                 i += 1;
             }
+            "--trace" if sub == "lint" => {
+                trace_stdout = true;
+                i += 1;
+            }
+            other if sub == "lint" && other.starts_with("--trace=") => {
+                trace_path = Some(other["--trace=".len()..].to_string());
+                i += 1;
+            }
             "--typo-model" if sub == "lint" && i + 1 < rest.len() => {
                 let path = &rest[i + 1];
-                let model = fs::read_to_string(path).map_err(|error| error.to_string())
-                    .and_then(|source| TypoModel::parse(&source))
+                let (model, sha) = fs::read_to_string(path)
+                    .map_err(|error| error.to_string())
+                    .and_then(|source| {
+                        let sha = hex_digest(&sha256(source.as_bytes()));
+                        TypoModel::parse(&source).map(|model| (model, sha))
+                    })
                     .unwrap_or_else(|reason| {
                         eprintln!("Invalid typo model {path}: {reason}");
                         process::exit(2);
                     });
-                if cfg.typo_models.iter().any(|existing| existing.language() == model.language()) {
-                    eprintln!("Duplicate typo model language: {}", model.language().as_str());
+                if cfg
+                    .typo_models
+                    .iter()
+                    .any(|existing| existing.language() == model.language())
+                {
+                    eprintln!(
+                        "Duplicate typo model language: {}",
+                        model.language().as_str()
+                    );
                     process::exit(2);
                 }
                 cfg.typo_models.push(Arc::new(model));
+                cfg.typo_model_sha256.push(sha);
                 i += 2;
             }
             "--ja-alnum-space" if sub == "lint" && i + 1 < rest.len() => {
@@ -799,6 +835,39 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
         }
     }
 
+    let trace_conflict = match (&trace_path, trace_stdout) {
+        (Some(path), _) if path.is_empty() => {
+            Some("--trace= needs a file name: --trace=<FILE>".to_string())
+        }
+        (Some(_), true) => Some("--trace and --trace=<FILE> cannot be used together".to_string()),
+        (None, true) if json_out || emit_ir || do_fix => Some(format!(
+            "--trace cannot be used with {}; use --trace=<FILE> instead",
+            [
+                (json_out, "--json"),
+                (emit_ir, "--emit-ir"),
+                (do_fix, "--fix")
+            ]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, flag)| *flag)
+            .collect::<Vec<_>>()
+            .join(", ")
+        )),
+        _ => None,
+    };
+    if let Some(reason) = trace_conflict {
+        eprintln!("{reason}");
+        process::exit(2);
+    }
+    let mut trace_file = trace_path.as_ref().map(|path| {
+        fs::File::create(path).unwrap_or_else(|e| {
+            eprintln!("cannot open the trace file {path}: {e}");
+            process::exit(2);
+        })
+    });
+    let tracing = trace_stdout || trace_file.is_some();
+    cfg.prh_paths = prh_paths.clone();
+
     if inputs.is_empty() {
         print_usage();
         process::exit(2);
@@ -857,7 +926,11 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
         1
     } else {
         requested_jobs
-            .unwrap_or_else(|| thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
+            .unwrap_or_else(|| {
+                thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(1)
+            })
             .min(inputs.len())
             .max(1)
     };
@@ -873,6 +946,7 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
                 &model,
                 &model_hash,
                 &cfg,
+                tracing,
             ));
         }
     } else {
@@ -884,19 +958,22 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
 
         thread::scope(|s| {
             for _ in 0..jobs {
-                s.spawn(|| loop {
-                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                    if idx >= inputs.len() {
-                        break;
+                s.spawn(|| {
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= inputs.len() {
+                            break;
+                        }
+                        let res = run_one_input(
+                            &inputs[idx],
+                            &lazy_dict,
+                            &model,
+                            &model_hash,
+                            &cfg,
+                            tracing,
+                        );
+                        *result_mutexes[idx].lock().unwrap() = Some(res);
                     }
-                    let res = run_one_input(
-                        &inputs[idx],
-                        &lazy_dict,
-                        &model,
-                        &model_hash,
-                        &cfg,
-                    );
-                    *result_mutexes[idx].lock().unwrap() = Some(res);
                 });
             }
         });
@@ -919,6 +996,23 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
                 continue;
             }
         };
+
+        let doc_trace = analysis.trace.as_ref().map(|trace| {
+            DocumentTrace {
+                ir: &analysis.ir,
+                options: &trace.options,
+                decisions: &trace.decisions,
+                candidates: &trace.candidates,
+            }
+            .to_jsonl()
+        });
+        if let (Some(file), Some(records)) = (trace_file.as_mut(), &doc_trace) {
+            use std::io::Write as _;
+            if let Err(e) = file.write_all(records.as_bytes()) {
+                eprintln!("cannot write the trace file: {e}");
+                process::exit(1);
+            }
+        }
 
         if emit_ir {
             print!("{}", analysis.ir.to_jsonl());
@@ -983,15 +1077,26 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
 
         if do_fix {
             let report = apply_analysis_fixes(&text, &analysis);
-            for diagnostic in analysis.diagnostics.iter().filter(|d| d.code.as_str() == TYPO_CODE) {
+            for diagnostic in analysis
+                .diagnostics
+                .iter()
+                .filter(|d| d.code.as_str() == TYPO_CODE)
+            {
                 let location = analysis.line_index.line_col(&text, diagnostic.range.start);
                 if json_out {
-                    eprintln!("{}", diag_to_json(diagnostic, location.line, location.col_utf8_chars));
+                    eprintln!(
+                        "{}",
+                        diag_to_json(diagnostic, location.line, location.col_utf8_chars)
+                    );
                 } else {
                     eprintln!(
                         "{}:{}:{}: {} [{}] {}",
-                        diagnostic.path, location.line, location.col_utf8_chars,
-                        diagnostic.severity.as_str(), diagnostic.code.as_str(), diagnostic.message,
+                        diagnostic.path,
+                        location.line,
+                        location.col_utf8_chars,
+                        diagnostic.severity.as_str(),
+                        diagnostic.code.as_str(),
+                        diagnostic.message,
                     );
                 }
             }
@@ -1026,9 +1131,15 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
             continue;
         }
 
+        if trace_stdout {
+            print!("{}", doc_trace.as_deref().unwrap_or_default());
+        }
         for d in &analysis.diagnostics {
             if d.severity.is_error() {
                 has_error = true;
+            }
+            if trace_stdout {
+                continue;
             }
             let lc = analysis.line_index.line_col(&text, d.range.start);
             if json_out {
@@ -1076,6 +1187,7 @@ fn run_one_input(
     model: &JaModelWeights,
     model_hash: &str,
     cfg: &AnalysisConfig,
+    trace: bool,
 ) -> Result<(String, FullAnalysis), String> {
     let (label, text, fmt) = match src {
         InputSource::File(path) => {
@@ -1099,7 +1211,12 @@ fn run_one_input(
             ("<stdin>", buf, InputFormat::Markdown)
         }
     };
-    let analysis = analyze_document_with_lazy_dict(
+    let analyze = if trace {
+        analyze_document_traced
+    } else {
+        analyze_document_with_lazy_dict
+    };
+    let analysis = analyze(
         label,
         &text,
         fmt,
@@ -1132,10 +1249,12 @@ fn load_cached_by_prefix(cache_dir: &PathBuf, profile: &str) -> Option<JaModelWe
 #[cfg(test)]
 mod tests {
     use poc_core::diag::Severity;
-    use poc_core::plugin::{parse_plugin_bundle, validate_plugin_bundle, verify_sha256_lock, PANINI_ABI_VERSION};
+    use poc_core::plugin::{
+        PANINI_ABI_VERSION, parse_plugin_bundle, validate_plugin_bundle, verify_sha256_lock,
+    };
 
-    use poc_ja::sys_dict::compile_sudachi_csv;
     use crate::pipeline::analyze_document;
+    use poc_ja::sys_dict::compile_sudachi_csv;
 
     use super::*;
 
@@ -1201,12 +1320,23 @@ mod tests {
         let tmp = env::temp_dir().join("panini_poc_nomutate");
         let _ = fs::remove_dir_all(&tmp);
         let dict = JaDictionaryStack::standard_minimal();
-        let corpus = vec![("mine.txt".to_string(), "私は漢字を書く。".to_string(), InputFormat::PlainText)];
+        let corpus = vec![(
+            "mine.txt".to_string(),
+            "私は漢字を書く。".to_string(),
+            InputFormat::PlainText,
+        )];
         let (m1, _) = train_or_load_cached(&tmp, "self", 42, &corpus, &dict).unwrap();
         let h_before = m1.model_hash();
 
         let other_doc = "窓が見れる。";
-        let _ = analyze_document("other.txt", other_doc, InputFormat::PlainText, &dict, &m1, &AnalysisConfig::default());
+        let _ = analyze_document(
+            "other.txt",
+            other_doc,
+            InputFormat::PlainText,
+            &dict,
+            &m1,
+            &AnalysisConfig::default(),
+        );
         assert_eq!(m1.model_hash(), h_before);
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -1235,7 +1365,11 @@ mod tests {
             &analysis.ir,
             &bundle,
         );
-        assert!(diags.iter().any(|d| d.code.as_str() == "glossary/term-mismatch"));
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.code.as_str() == "glossary/term-mismatch")
+        );
         let report = poc_core::diag::apply_fixes(text, &analysis.ir.projection, &diags);
         assert_eq!(report.updated, "私は文脈を読む。");
 
@@ -1279,7 +1413,11 @@ mod tests {
         assert!(prh_diags[0].message.contains("対処方法:"));
 
         let fixed = apply_analysis_fixes(doc, &analysis);
-        assert!(fixed.updated.contains("窓口のウィンドウと `窓` を確認する。\n\n```\n窓\n```"));
+        assert!(
+            fixed
+                .updated
+                .contains("窓口のウィンドウと `窓` を確認する。\n\n```\n窓\n```")
+        );
 
         let bad_prh = tmp.join("bad.yml");
         fs::write(
@@ -1366,7 +1504,11 @@ rules:
             &cfg,
         );
         let fixed = apply_analysis_fixes(gm_doc, &analysis);
-        assert!(fixed.updated.contains("Colour and colours arrive in an hour."));
+        assert!(
+            fixed
+                .updated
+                .contains("Colour and colours arrive in an hour.")
+        );
         assert!(fixed.updated.contains("프로그램이 필요하다."));
         assert!(fixed.updated.contains("lo djan"));
 
@@ -1401,7 +1543,9 @@ rules:
             "h",
             &AnalysisConfig::default(),
         );
-        let ja_err = ja_res.err().expect("missing dict should error on ja document");
+        let ja_err = ja_res
+            .err()
+            .expect("missing dict should error on ja document");
         assert!(ja_err.contains("P03101"));
     }
 
@@ -1420,7 +1564,10 @@ rules:
 
     #[test]
     fn dep_selection_parses_ranges_and_resolves_paragraphs_and_lines() {
-        assert_eq!(parse_id_spec("0,2-4,6..=7", "--sentence").unwrap(), vec![0, 2, 3, 4, 6, 7]);
+        assert_eq!(
+            parse_id_spec("0,2-4,6..=7", "--sentence").unwrap(),
+            vec![0, 2, 3, 4, 6, 7]
+        );
         assert!(parse_id_spec("4-2", "--sentence").is_err());
 
         let doc = "# タイトル\n\n私は鏡を見る。\n「猫もいる」と太郎が言った。\n\n別の段落で漢字を書く。\n";

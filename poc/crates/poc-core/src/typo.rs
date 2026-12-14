@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::diag::{Diagnostic, DiagnosticCode, FixSuggestion, Severity};
 use crate::ir::{DocumentIr, LangCode, SpanKind};
 use crate::span::ByteRange;
+use crate::trace::{NoTrace, TraceDecision, TraceSink, TraceValue, object, sentence_at};
 use crate::unicode_nfc::normalize_nfc;
 
 const HEADER: &str = "PANINI-TYPO\t1";
@@ -386,15 +387,58 @@ impl TypoModel {
     }
 
     pub fn find(&self, text: &str, mode: ScoreMode) -> Vec<TypoMatch> {
+        self.find_traced(text, mode, &mut NoTrace, 0, |_| None)
+    }
+
+    /// Like [`TypoModel::find`], recording a `typo` decision at every position whose
+    /// first candidate scores above `keep`. Recorded ranges are shifted by `offset`.
+    pub fn find_traced<S: TraceSink>(
+        &self,
+        text: &str,
+        mode: ScoreMode,
+        sink: &mut S,
+        offset: u32,
+        sentence_of: impl Fn(ByteRange) -> Option<u32>,
+    ) -> Vec<TypoMatch> {
         let all = units(self.language, text);
         let mut found = Vec::new();
         self.visit_windows(text, &all, 0..all.len(), |start, end, range| {
             let Some((keep, mut ranked)) = self.ranked(text, &all, start, end, mode) else {
                 return;
             };
-            if ranked[0].score - keep >= self.margin
-                && (ranked.len() == 1 || ranked[0].score - ranked[1].score >= self.margin)
-            {
+            let above_keep = ranked[0].score - keep >= self.margin;
+            let above_next = ranked.len() == 1 || ranked[0].score - ranked[1].score >= self.margin;
+            if ranked[0].score > keep {
+                sink.decision(|| {
+                    let range = ByteRange::new(offset + range.start, offset + range.end);
+                    let outcome = match (above_keep, above_next) {
+                        (false, _) => "below-keep-margin",
+                        (true, false) => "below-runner-up-margin",
+                        (true, true) => "warn",
+                    };
+                    let candidates = ranked
+                        .iter()
+                        .map(|c| {
+                            TraceValue::Object(object([
+                                ("replacement", c.replacement.as_str().into()),
+                                ("score", c.score.into()),
+                            ]))
+                        })
+                        .collect();
+                    TraceDecision {
+                        rule: "typo".into(),
+                        range,
+                        sentence_id: sentence_of(range),
+                        outcome: outcome.into(),
+                        evidence: object([
+                            ("keep", keep.into()),
+                            ("margin", self.margin.into()),
+                            ("candidates", TraceValue::List(candidates)),
+                        ]),
+                    }
+                });
+            }
+            if above_keep && above_next {
                 found.push(TypoMatch {
                     range,
                     replacement: ranked.remove(0).replacement,
@@ -574,6 +618,17 @@ pub fn diagnostics(
     models: &[&TypoModel],
     spacing: JaAlnumSpace,
 ) -> Vec<Diagnostic> {
+    diagnostics_traced(source, ir, models, spacing, &mut NoTrace)
+}
+
+/// Like [`diagnostics`], recording `typo` decisions in `sink`.
+pub fn diagnostics_traced<S: TraceSink>(
+    source: &str,
+    ir: &DocumentIr,
+    models: &[&TypoModel],
+    spacing: JaAlnumSpace,
+    sink: &mut S,
+) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     if models.is_empty() && spacing == JaAlnumSpace::Ignore {
         return diags;
@@ -619,7 +674,9 @@ pub fn diagnostics(
             if let Some(model) = model {
                 diags.extend(
                     model
-                        .find(prose, ScoreMode::History)
+                        .find_traced(prose, ScoreMode::History, sink, start, |range| {
+                            sentence_at(ir, range)
+                        })
                         .into_iter()
                         .map(|hit| Diagnostic {
                             path: ir.header.path.clone(),

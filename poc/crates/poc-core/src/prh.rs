@@ -9,7 +9,7 @@ use crate::ir::{
     WritingMode,
 };
 use crate::mini_regex::{MiniRegex, RegexFlags, RegexMatch};
-use crate::mini_yaml::{parse_yaml, YamlValue};
+use crate::mini_yaml::{YamlValue, parse_yaml};
 use crate::placeholder::{ProjectionSegment, TextProjection};
 use crate::span::ByteRange;
 use crate::unicode_nfc::{map_nfc_range_to_orig, normalize_nfc, normalize_nfc_with_map};
@@ -198,7 +198,13 @@ impl PrhEngine {
     ) -> Result<Self, PrhLoadError> {
         let mut engine = Self::default();
         let mut stack = Vec::new();
-        engine.load_recursive(root_path, Some(root_yaml), &mut stack, read_file, spec_ir_fn)?;
+        engine.load_recursive(
+            root_path,
+            Some(root_yaml),
+            &mut stack,
+            read_file,
+            spec_ir_fn,
+        )?;
         Ok(engine)
     }
 
@@ -231,7 +237,10 @@ impl PrhEngine {
             chain.push_str(&norm_path);
             return Err(load_err(
                 "P03101",
-                &format!("prh ルールファイル `{}` の読み込みに失敗しました", norm_path),
+                &format!(
+                    "prh ルールファイル `{}` の読み込みに失敗しました",
+                    norm_path
+                ),
                 &format!("imports に循環参照があります ({})", chain),
                 "該当の prh.yml を見直し、循環している imports の指定を削除するか disableImports: true を指定してください",
             ));
@@ -256,7 +265,10 @@ impl PrhEngine {
         let root = parse_yaml(yaml_src).map_err(|e| {
             load_err(
                 "P03101",
-                &format!("prh ルールファイル `{}` の YAML 構文解析に失敗しました", norm_path),
+                &format!(
+                    "prh ルールファイル `{}` の YAML 構文解析に失敗しました",
+                    norm_path
+                ),
                 &e,
                 "インデント・コロン (`:`) の後ろの空白・クォートの閉じ忘れを修正してください",
             )
@@ -318,7 +330,9 @@ impl PrhEngine {
                 }
 
                 if !imp.ignore_rules.is_empty() {
-                    child.rules.retain(|rule| !matches_ignore_rule(rule, &imp.ignore_rules));
+                    child
+                        .rules
+                        .retain(|rule| !matches_ignore_rule(rule, &imp.ignore_rules));
                 }
                 self.merge_from(child);
             }
@@ -338,7 +352,10 @@ impl PrhEngine {
         let yaml_src = read_file(&norm_path).map_err(|e| {
             load_err(
                 "P03101",
-                &format!("prh インポートファイル `{}` を読み込めませんでした", norm_path),
+                &format!(
+                    "prh インポートファイル `{}` を読み込めませんでした",
+                    norm_path
+                ),
                 &format!("ファイルの読み込み時にエラーが発生しました: {}", e),
                 "imports の相対パスが正しいか、対象ファイルが存在するか確認してください",
             )
@@ -346,7 +363,10 @@ impl PrhEngine {
         let root = parse_yaml(&yaml_src).map_err(|e| {
             load_err(
                 "P03101",
-                &format!("prh ルールファイル `{}` の YAML 構文解析に失敗しました", norm_path),
+                &format!(
+                    "prh ルールファイル `{}` の YAML 構文解析に失敗しました",
+                    norm_path
+                ),
                 &e,
                 "インデント・コロン (`:`) の後ろの空白・クォートの閉じ忘れを修正してください",
             )
@@ -455,12 +475,9 @@ impl PrhEngine {
                     if excluded_proj.iter().any(|ex| proj_range.overlaps(*ex)) {
                         continue;
                     }
-                    if ir
-                        .projection
-                        .placeholders
-                        .iter()
-                        .any(|p| !p.projected_range.is_empty() && proj_range.overlaps(p.projected_range))
-                    {
+                    if ir.projection.placeholders.iter().any(|p| {
+                        !p.projected_range.is_empty() && proj_range.overlaps(p.projected_range)
+                    }) {
                         continue;
                     }
                     let src_range = ir.projection.to_source_range(proj_range);
@@ -635,7 +652,10 @@ fn parse_lang_list(
             other => {
                 return Err(load_err(
                     "P03101",
-                    &format!("`{}` の `{}` に未対応の言語指定 `{}` があります", current_path, ctx, other),
+                    &format!(
+                        "`{}` の `{}` に未対応の言語指定 `{}` があります",
+                        current_path, ctx, other
+                    ),
                     "サポート対象の言語コードではありません",
                     "`ja`・`en`・`zh`・`ko`・`jbo`・`all` のいずれかを指定してください",
                 ));
@@ -668,7 +688,10 @@ fn parse_scope_list(
             other => {
                 return Err(load_err(
                     "P03101",
-                    &format!("`{}` の `{}` に不正なスコープ `{}` があります", current_path, ctx, other),
+                    &format!(
+                        "`{}` の `{}` に不正なスコープ `{}` があります",
+                        current_path, ctx, other
+                    ),
                     "既知の散文スパン種別ではありません",
                     "`heading`・`paragraph`・`dialogue`・`quote`・`note` のいずれかを指定してください",
                 ));
@@ -699,7 +722,10 @@ fn parse_authorship_list(
             other => {
                 return Err(load_err(
                     "P03101",
-                    &format!("`{}` の `{}` に不正な話者属性 `{}` があります", current_path, ctx, other),
+                    &format!(
+                        "`{}` の `{}` に不正な話者属性 `{}` があります",
+                        current_path, ctx, other
+                    ),
                     "サポートされていない authorship 指定です",
                     "`self`・`other`・`unspecified` のいずれかを指定してください",
                 ));
@@ -805,7 +831,10 @@ fn parse_post_adjust(
     }
 }
 
-fn parse_rule_defaults(root: &YamlValue, current_path: &str) -> Result<ConfigDefaults, PrhLoadError> {
+fn parse_rule_defaults(
+    root: &YamlValue,
+    current_path: &str,
+) -> Result<ConfigDefaults, PrhLoadError> {
     let langs = parse_lang_list(root.get("lang"), current_path, "lang")?.unwrap_or_default();
     let variants = match root.get("variant") {
         Some(v) => parse_string_or_list(v, current_path, "variant")?,
@@ -813,8 +842,8 @@ fn parse_rule_defaults(root: &YamlValue, current_path: &str) -> Result<ConfigDef
     };
     let scopes = parse_scope_list(root.get("scope"), current_path, "scope")?;
     let authorships = parse_authorship_list(root.get("authorship"), current_path, "authorship")?;
-    let match_mode =
-        parse_match_mode(root.get("matchMode"), current_path, "matchMode")?.unwrap_or(MatchMode::Surface);
+    let match_mode = parse_match_mode(root.get("matchMode"), current_path, "matchMode")?
+        .unwrap_or(MatchMode::Surface);
     let opts = root.get("options");
     let alpha_num_expand = opts
         .and_then(|o| o.get("alphaNumExpand"))
@@ -830,8 +859,8 @@ fn parse_rule_defaults(root: &YamlValue, current_path: &str) -> Result<ConfigDef
         "options.unicodeNorm",
     )?
     .unwrap_or(UnicodeNormMode::None);
-    let post_adjust =
-        parse_post_adjust(root.get("postAdjust"), current_path, "postAdjust")?.unwrap_or(PostAdjust::None);
+    let post_adjust = parse_post_adjust(root.get("postAdjust"), current_path, "postAdjust")?
+        .unwrap_or(PostAdjust::None);
 
     Ok(ConfigDefaults {
         langs,
@@ -877,7 +906,10 @@ fn parse_imports(val: &YamlValue, current_path: &str) -> Result<Vec<ImportSpec>,
                 let Some(path) = item.get("path").and_then(|v| v.as_str()) else {
                     return Err(load_err(
                         "P03101",
-                        &format!("`{}` の imports[{}] を解釈できませんでした", current_path, idx),
+                        &format!(
+                            "`{}` の imports[{}] を解釈できませんでした",
+                            current_path, idx
+                        ),
                         "imports のオブジェクト形式に必須フィールド `path` がありません",
                         "`path: ./other.yml` を追加してください",
                     ));
@@ -899,7 +931,10 @@ fn parse_imports(val: &YamlValue, current_path: &str) -> Result<Vec<ImportSpec>,
                     let Some(seq) = ign.as_seq() else {
                         return Err(load_err(
                             "P03101",
-                            &format!("`{}` の imports[{}].ignoreRules が不正です", current_path, idx),
+                            &format!(
+                                "`{}` の imports[{}].ignoreRules が不正です",
+                                current_path, idx
+                            ),
                             "ignoreRules が文字列リストではありません",
                             "`ignoreRules: [\"対象パターン\"]` のように配列で指定してください",
                         ));
@@ -910,7 +945,10 @@ fn parse_imports(val: &YamlValue, current_path: &str) -> Result<Vec<ImportSpec>,
                         } else {
                             return Err(load_err(
                                 "P03101",
-                                &format!("`{}` の imports[{}].ignoreRules 要素が不正です", current_path, idx),
+                                &format!(
+                                    "`{}` の imports[{}].ignoreRules 要素が不正です",
+                                    current_path, idx
+                                ),
                                 "文字列以外の要素が含まれています",
                                 "ignoreRules には除外したい pattern または expected を文字列で指定してください",
                             ));
@@ -926,7 +964,10 @@ fn parse_imports(val: &YamlValue, current_path: &str) -> Result<Vec<ImportSpec>,
             _ => {
                 return Err(load_err(
                     "P03101",
-                    &format!("`{}` の imports[{}] を解釈できませんでした", current_path, idx),
+                    &format!(
+                        "`{}` の imports[{}] を解釈できませんでした",
+                        current_path, idx
+                    ),
                     "要素が文字列でもマッピングでもありません",
                     "ファイルパス文字列、または `{ path: ..., disableImports: ..., ignoreRules: ... }` を指定してください",
                 ));
@@ -1000,7 +1041,10 @@ fn parse_target_regex_list(
             "P03101",
             &format!("`{}` の `{}` を解釈できませんでした", current_path, field),
             "文字列リストではありません",
-            &format!("`{}` を文字列または `/regex/` の配列として記述してください", field),
+            &format!(
+                "`{}` を文字列または `/regex/` の配列として記述してください",
+                field
+            ),
         ));
     };
     let mut list = Vec::with_capacity(seq.len());
@@ -1018,12 +1062,19 @@ fn parse_target_regex_list(
     Ok(list)
 }
 
-fn compile_target_regex(raw: &str, current_path: &str, field: &str) -> Result<MiniRegex, PrhLoadError> {
+fn compile_target_regex(
+    raw: &str,
+    current_path: &str,
+    field: &str,
+) -> Result<MiniRegex, PrhLoadError> {
     if let Some((body, flags)) = split_regex_literal(raw) {
         MiniRegex::compile(body, flags).map_err(|e| {
             load_err(
                 "P03101",
-                &format!("`{}` の `{}` 内の正規表現 `{}` をコンパイルできませんでした", current_path, field, raw),
+                &format!(
+                    "`{}` の `{}` 内の正規表現 `{}` をコンパイルできませんでした",
+                    current_path, field, raw
+                ),
                 &e,
                 "括弧やエスケープなどの正規表現構文を修正してください",
             )
@@ -1032,7 +1083,10 @@ fn compile_target_regex(raw: &str, current_path: &str, field: &str) -> Result<Mi
         MiniRegex::compile(raw, RegexFlags::default()).map_err(|e| {
             load_err(
                 "P03101",
-                &format!("`{}` の `{}` の正規表現 `{}` をコンパイルできませんでした", current_path, field, raw),
+                &format!(
+                    "`{}` の `{}` の正規表現 `{}` をコンパイルできませんでした",
+                    current_path, field, raw
+                ),
                 &e,
                 "正規表現構文を修正するか、リテラル文字は `\\` でエスケープしてください",
             )
@@ -1064,7 +1118,14 @@ fn parse_rules(
 
     let mut rules = Vec::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
-        let compiled = compile_single_rule(item, idx, current_path, target_group_idx, defaults, spec_ir_fn)?;
+        let compiled = compile_single_rule(
+            item,
+            idx,
+            current_path,
+            target_group_idx,
+            defaults,
+            spec_ir_fn,
+        )?;
         rules.push(compiled);
     }
     Ok(rules)
@@ -1134,7 +1195,10 @@ fn compile_single_rule(
     if as_map(item).is_none() {
         return Err(load_err(
             "P03101",
-            &format!("`{}` の rules[{}] を解釈できませんでした", current_path, idx),
+            &format!(
+                "`{}` の rules[{}] を解釈できませんでした",
+                current_path, idx
+            ),
             "ルール要素が文字列でもマッピングでもありません",
             "`- expected: ...` 形式のマッピングか、文字列単独の省略記法で記述してください",
         ));
@@ -1155,15 +1219,22 @@ fn compile_single_rule(
         None => {
             return Err(load_err(
                 "P03101",
-                &format!("`{}` の rules[{}] に必須項目がありません", current_path, idx),
+                &format!(
+                    "`{}` の rules[{}] に必須項目がありません",
+                    current_path, idx
+                ),
                 "`expected` フィールドが未指定です",
                 "すべてのルールオブジェクトに `expected: \"置換後の表記\"` を記述してください",
             ));
         }
     };
 
-    let langs = parse_lang_list(item.get("lang"), current_path, &format!("rules[{}].lang", idx))?
-        .unwrap_or_else(|| defaults.langs.clone());
+    let langs = parse_lang_list(
+        item.get("lang"),
+        current_path,
+        &format!("rules[{}].lang", idx),
+    )?
+    .unwrap_or_else(|| defaults.langs.clone());
     let variants = match item.get("variant") {
         Some(v) => parse_string_or_list(v, current_path, &format!("rules[{}].variant", idx))?,
         None => defaults.variants.clone(),
@@ -1223,7 +1294,10 @@ fn compile_single_rule(
             let Some(s) = v.as_str() else {
                 return Err(load_err(
                     "P03101",
-                    &format!("`{}` の rules[{}] (expected: `{}`) が不正です", current_path, idx, expected),
+                    &format!(
+                        "`{}` の rules[{}] (expected: `{}`) が不正です",
+                        current_path, idx, expected
+                    ),
                     "`regexpMustEmpty` が文字列ではありません",
                     "`regexpMustEmpty: \"$1\"` のようにキャプチャ番号を指定してください",
                 ));
@@ -1269,7 +1343,10 @@ fn compile_single_rule(
             if seq.is_empty() {
                 return Err(load_err(
                     "P03101",
-                    &format!("`{}` の rules[{}] (expected: `{}`) が無効です", current_path, idx, expected),
+                    &format!(
+                        "`{}` の rules[{}] (expected: `{}`) が無効です",
+                        current_path, idx, expected
+                    ),
                     "`pattern` / `patterns` の配列が空です",
                     "1 つ以上のパターンを指定するか、`pattern` / `patterns` を省略して自動展開させてください",
                 ));
@@ -1278,7 +1355,10 @@ fn compile_single_rule(
                 let raw = scalar_to_string(pat_val).ok_or_else(|| {
                     load_err(
                         "P03101",
-                        &format!("`{}` の rules[{}] (expected: `{}`) のパターンが不正です", current_path, idx, expected),
+                        &format!(
+                            "`{}` の rules[{}] (expected: `{}`) のパターンが不正です",
+                            current_path, idx, expected
+                        ),
                         "パターン配列にスカラー以外の値が含まれています",
                         "各パターンを文字列または `/regex/` として記述してください",
                     )
@@ -1299,7 +1379,10 @@ fn compile_single_rule(
             let raw = scalar_to_string(single_val).ok_or_else(|| {
                 load_err(
                     "P03101",
-                    &format!("`{}` の rules[{}] (expected: `{}`) のパターンが不正です", current_path, idx, expected),
+                    &format!(
+                        "`{}` の rules[{}] (expected: `{}`) のパターンが不正です",
+                        current_path, idx, expected
+                    ),
                     "`pattern` が文字列または配列ではありません",
                     "文字列、`/regex/`、またはそれらの配列を指定してください",
                 )
@@ -1355,26 +1438,32 @@ fn compile_pattern_entry(
     if raw.is_empty() {
         return Err(load_err(
             "P03101",
-            &format!("`{}` の rules[{}] (expected: `{}`) が無効です", current_path, idx, expected),
+            &format!(
+                "`{}` の rules[{}] (expected: `{}`) が無効です",
+                current_path, idx, expected
+            ),
             "空文字列のパターン (`\"\"`) が指定されています",
             "空でないパターン文字列または正規表現リテラル `/.../` を指定してください",
         ));
     }
 
-    let (body, mut flags, is_regex_lit) = if let Some((re_body, re_flags)) = split_regex_literal(raw)
-    {
-        if re_body.is_empty() {
-            return Err(load_err(
-                "P03101",
-                &format!("`{}` の rules[{}] (expected: `{}`) のパターン `{}` が無効です", current_path, idx, expected, raw),
-                "空の正規表現リテラル `//` が指定されています",
-                "マッチさせたい表現を `/` と `/` の間に記述してください",
-            ));
-        }
-        (re_body.to_string(), re_flags, true)
-    } else {
-        (escape_regex(raw), RegexFlags::default(), false)
-    };
+    let (body, mut flags, is_regex_lit) =
+        if let Some((re_body, re_flags)) = split_regex_literal(raw) {
+            if re_body.is_empty() {
+                return Err(load_err(
+                    "P03101",
+                    &format!(
+                        "`{}` の rules[{}] (expected: `{}`) のパターン `{}` が無効です",
+                        current_path, idx, expected, raw
+                    ),
+                    "空の正規表現リテラル `//` が指定されています",
+                    "マッチさせたい表現を `/` と `/` の間に記述してください",
+                ));
+            }
+            (re_body.to_string(), re_flags, true)
+        } else {
+            (escape_regex(raw), RegexFlags::default(), false)
+        };
 
     if !matches!(case_mode, CaseMode::Exact) {
         flags.ignore_case = true;
@@ -1529,10 +1618,7 @@ fn verify_rule_specs(
     let default_spec_lang = rule.langs.first().copied().unwrap_or(LangCode::Ja);
     for (s_idx, spec) in specs.iter().enumerate() {
         let spec_lang = spec.lang.unwrap_or(default_spec_lang);
-        let spec_vars = spec
-            .variants
-            .as_deref()
-            .unwrap_or(&rule.variants);
+        let spec_vars = spec.variants.as_deref().unwrap_or(&rule.variants);
 
         let actual = if rule.match_mode == MatchMode::Surface
             && rule.post_adjust == PostAdjust::None
@@ -1686,12 +1772,16 @@ fn find_regex_matches_in_text(
             }
             let replacement = expand_expected_captures(&rule.expected, text, &m);
             if m.start < m.end
-                && (&text[m.start..m.end] == replacement
-                    && rule.case_mode != CaseMode::Preserve)
+                && (&text[m.start..m.end] == replacement && rule.case_mode != CaseMode::Preserve)
             {
                 continue;
             }
-            candidates.push((base_offset + m.start, base_offset + m.end, pat_idx, replacement));
+            candidates.push((
+                base_offset + m.start,
+                base_offset + m.end,
+                pat_idx,
+                replacement,
+            ));
         }
     }
 
@@ -1807,7 +1897,11 @@ fn token_target_field(tok: &Token, mode: MatchMode, norm: UnicodeNormMode) -> St
     let raw = match mode {
         MatchMode::Token => tok.surface.as_str(),
         MatchMode::Lemma => tok.lemma.as_str(),
-        MatchMode::Selmaho => tok.pos_detail.split(':').next_back().unwrap_or(&tok.pos_detail),
+        MatchMode::Selmaho => tok
+            .pos_detail
+            .split(':')
+            .next_back()
+            .unwrap_or(&tok.pos_detail),
         MatchMode::Surface => tok.surface.as_str(),
     };
     if norm == UnicodeNormMode::Nfc {
@@ -1954,7 +2048,8 @@ fn adjust_ko_josa(
                 let after = suffix_slice[cand.len()..].chars().next();
                 let is_boundary = after.is_none()
                     || after.is_some_and(|c| {
-                        c.is_whitespace() || matches!(c, '.' | ',' | '!' | '?' | ')' | '」' | '』' | '"' | '\'')
+                        c.is_whitespace()
+                            || matches!(c, '.' | ',' | '!' | '?' | ')' | '」' | '』' | '"' | '\'')
                     });
                 if is_boundary {
                     matched_pair = Some((wb, wob, is_euro, cand.len()));
@@ -2073,7 +2168,20 @@ fn escape_regex(s: &str) -> String {
     for ch in s.chars() {
         if matches!(
             ch,
-            '\\' | '*' | '+' | '.' | '?' | '{' | '}' | '(' | ')' | '|' | '^' | '$' | '[' | ']' | '/'
+            '\\' | '*'
+                | '+'
+                | '.'
+                | '?'
+                | '{'
+                | '}'
+                | '('
+                | ')'
+                | '|'
+                | '^'
+                | '$'
+                | '['
+                | ']'
+                | '/'
         ) {
             out.push('\\');
         }
@@ -2106,7 +2214,20 @@ fn spread_alpha_num(expected: &str) -> String {
         } else {
             if matches!(
                 ch,
-                '\\' | '*' | '+' | '.' | '?' | '{' | '}' | '(' | ')' | '|' | '^' | '$' | '[' | ']' | '/'
+                '\\' | '*'
+                    | '+'
+                    | '.'
+                    | '?'
+                    | '{'
+                    | '}'
+                    | '('
+                    | ')'
+                    | '|'
+                    | '^'
+                    | '$'
+                    | '['
+                    | ']'
+                    | '/'
             ) {
                 out.push('\\');
             }
@@ -2339,6 +2460,8 @@ fn default_spec_ir(text: &str, lang: LangCode, variants: &[String]) -> DocumentI
             score_milli: 900,
             hard_boundary: false,
             placeholder_id: None,
+            norm: None,
+            reading: None,
         });
         tok_id += 1;
         idx = end;
@@ -2510,7 +2633,10 @@ rules:
         let ir = make_ir("a.txt", src);
         let diags = engine.evaluate(&ir);
         let fixed = apply_fixes(src, &ir.projection, &diags);
-        assert_eq!(fixed.updated, "JavaScript と ジャバスクリプト と ブラウザー と サーバ。");
+        assert_eq!(
+            fixed.updated,
+            "JavaScript と ジャバスクリプト と ブラウザー と サーバ。"
+        );
 
         let cyclic = "version: 1\nimports:\n  - ./b.yml\n";
         let cyclic_b = "version: 1\nimports:\n  - ./a.yml\n";
@@ -2550,8 +2676,7 @@ rules:
     #[test]
     fn skips_code_blocks_and_placeholders() {
         let yaml = "version: 1\nrules:\n  - expected: ウィンドウ\n    pattern: /窓(?!口)/\n";
-        let engine =
-            PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
+        let engine = PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
 
         let text = "窓と<CODE>";
         let mut ir = make_ir("a.md", text);
@@ -2603,8 +2728,7 @@ rules:
       - from: a second
         to: an hour
 "#;
-        let engine =
-            PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
+        let engine = PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
         let src = "Color and colors in a second.";
         let ir = default_spec_ir(src, LangCode::En, &[]);
 
@@ -2644,8 +2768,7 @@ rules:
     options:
       unicodeNorm: nfc
 "#;
-        let engine =
-            PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
+        let engine = PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
 
         let ko_text = "소프트웨어가 한국어_구형";
         let ir = default_spec_ir(ko_text, LangCode::Ko, &[]);
@@ -2668,8 +2791,7 @@ rules:
     pattern: 窓
     lang: ja
 "#;
-        let engine =
-            PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
+        let engine = PrhEngine::load_from_yaml("prh.yml", yaml, &mut |_| Err("no".into())).unwrap();
 
         let text = "窓 colour colour";
         let mut ir = make_ir("mix.md", text);
@@ -2731,8 +2853,7 @@ rules:
       - from: la djan
         to: lo djan
 "#;
-        let engine =
-            PrhEngine::load_from_yaml("jbo.yml", yaml, &mut |_| Err("no".into())).unwrap();
+        let engine = PrhEngine::load_from_yaml("jbo.yml", yaml, &mut |_| Err("no".into())).unwrap();
         let text = "la djan";
         let ir = default_spec_ir(text, LangCode::Jbo, &["jbo-cll".to_string()]);
         let diags = engine.evaluate(&ir);

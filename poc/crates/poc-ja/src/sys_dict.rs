@@ -4,13 +4,46 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use poc_core::hash::{hex_digest, Sha256};
+use poc_core::hash::{Sha256, hex_digest};
 use poc_core::ir::PosCategory;
 
-const MAGIC: &[u8; 8] = b"PANDAT03";
+const MAGIC_V3: &[u8; 8] = b"PANDAT03";
+const MAGIC_V4: &[u8; 8] = b"PANDAT04";
 const HEADER_LEN: usize = 72;
 const NODE_LEN: usize = 12;
-const ENTRY_LEN: usize = 16;
+const ENTRY_LEN_V3: usize = 16;
+/// `PANDAT04` appends the normalized form and the reading (offset `u32`, length `u16` each).
+const ENTRY_LEN_V4: usize = 28;
+
+/// Binary layout of a compiled system dictionary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DictFormat {
+    Pandat03,
+    Pandat04,
+}
+
+impl DictFormat {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pandat03 => "PANDAT03",
+            Self::Pandat04 => "PANDAT04",
+        }
+    }
+
+    const fn magic(self) -> &'static [u8; 8] {
+        match self {
+            Self::Pandat03 => MAGIC_V3,
+            Self::Pandat04 => MAGIC_V4,
+        }
+    }
+
+    const fn entry_len(self) -> usize {
+        match self {
+            Self::Pandat03 => ENTRY_LEN_V3,
+            Self::Pandat04 => ENTRY_LEN_V4,
+        }
+    }
+}
 
 /// Entry match returned from a compiled `PANDAT03` Double-Array Trie system dictionary.
 #[derive(Debug, Clone)]
@@ -26,10 +59,11 @@ pub struct SysDictHit<'a> {
     pub right_cls: u16,
 }
 
-/// Zero-copy `#![no_std]` reader over a `PANDAT03` Double-Array Trie system dictionary.
+/// Zero-copy `#![no_std]` reader over a `PANDAT03` or `PANDAT04` Double-Array Trie system dictionary.
 #[derive(Debug, Clone)]
 pub struct CompiledSystemDict {
     bytes: Vec<u8>,
+    format: DictFormat,
     node_count: u32,
     entry_count: u32,
     entries_offset: usize,
@@ -52,9 +86,12 @@ impl Eq for CompiledSystemDict {}
 
 impl CompiledSystemDict {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, &'static str> {
-        if bytes.len() < HEADER_LEN || &bytes[0..8] != MAGIC {
-            return Err("invalid PANDAT03 header");
-        }
+        let format = match bytes.get(0..8) {
+            _ if bytes.len() < HEADER_LEN => return Err("invalid PANDAT03 header"),
+            Some(magic) if magic == MAGIC_V3 => DictFormat::Pandat03,
+            Some(magic) if magic == MAGIC_V4 => DictFormat::Pandat04,
+            _ => return Err("invalid PANDAT03 header"),
+        };
         let node_count = read_u32(&bytes, 8);
         let entry_count = read_u32(&bytes, 12);
         let entries_offset = read_u32(&bytes, 16) as usize;
@@ -66,7 +103,7 @@ impl CompiledSystemDict {
         let default_noun_cls = read_u16(&bytes, 70);
 
         let nodes_end = HEADER_LEN + (node_count as usize) * NODE_LEN;
-        let entries_end = entries_offset + (entry_count as usize) * ENTRY_LEN;
+        let entries_end = entries_offset + (entry_count as usize) * format.entry_len();
         let matrix_bytes = matrix_dim.saturating_mul(matrix_dim).saturating_mul(2);
         if nodes_end > entries_offset
             || entries_end > pos_table_offset
@@ -84,6 +121,7 @@ impl CompiledSystemDict {
 
         Ok(Self {
             bytes,
+            format,
             node_count,
             entry_count,
             entries_offset,
@@ -143,6 +181,41 @@ impl CompiledSystemDict {
 
     pub fn dict_hash(&self) -> &str {
         &self.dict_hash
+    }
+
+    pub fn format(&self) -> DictFormat {
+        self.format
+    }
+
+    /// Normalized form and reading of the entry with `entry_id` (`None` in `PANDAT03`).
+    pub fn norm_reading<'a>(
+        &'a self,
+        entry_id: u32,
+        surface: &'a str,
+    ) -> (Option<&'a str>, Option<&'a str>) {
+        if self.format != DictFormat::Pandat04 || entry_id == 0 {
+            return (None, None);
+        }
+        let base = self.entries_offset + (entry_id as usize - 1) * ENTRY_LEN_V4;
+        if base + ENTRY_LEN_V4 > self.pos_table_offset {
+            return (None, None);
+        }
+        let field = |at: usize| {
+            let off = read_u32(&self.bytes, base + at) as usize;
+            let len = read_u16(&self.bytes, base + at + 4) as usize;
+            (off, len)
+        };
+        let (norm_off, norm_len) = field(16);
+        let (reading_off, reading_len) = field(22);
+        let norm = if norm_len == 0 {
+            Some(surface)
+        } else {
+            self.pool_str(norm_off, norm_len)
+        };
+        let reading = (reading_len > 0)
+            .then(|| self.pool_str(reading_off, reading_len))
+            .flatten();
+        (norm, reading)
     }
 
     /// Return all dictionary entries that match prefixes of `rest` in a single `O(L)` Double-Array Trie walk.
@@ -227,8 +300,9 @@ impl CompiledSystemDict {
 
     #[inline]
     fn decode_entry<'a>(&'a self, idx: usize, surface: &'a str) -> Option<SysDictHit<'a>> {
-        let base = self.entries_offset + idx * ENTRY_LEN;
-        if base + ENTRY_LEN > self.pos_table_offset {
+        let entry_len = self.format.entry_len();
+        let base = self.entries_offset + idx * entry_len;
+        if base + entry_len > self.pos_table_offset {
             return None;
         }
         let lemma_off = read_u32(&self.bytes, base) as usize;
@@ -266,6 +340,8 @@ impl CompiledSystemDict {
 
 struct PendingEntry {
     lemma: String,
+    norm: String,
+    reading: String,
     pos: PosCategory,
     pos_detail: String,
     conj_form: String,
@@ -280,8 +356,35 @@ pub fn compile_sudachi_csv(csv: &str) -> Result<Vec<u8>, String> {
     compile_sudachi_csv_with_matrix(csv, None)
 }
 
-/// Compile SudachiDict CSV lexicon(s) with an optional `matrix.def` connection-cost table into `PANDAT03`.
-pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> Result<Vec<u8>, String> {
+/// Compile a SudachiDict CSV lexicon into the older `PANDAT03` format (no normalized forms or readings).
+pub fn compile_sudachi_csv_pandat03(csv: &str) -> Result<Vec<u8>, String> {
+    compile(csv, None, DictFormat::Pandat03)
+}
+
+/// Compile SudachiDict CSV lexicon(s) with an optional `matrix.def` connection-cost table into `PANDAT04`.
+pub fn compile_sudachi_csv_with_matrix(
+    csv: &str,
+    matrix_def: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    compile(csv, matrix_def, DictFormat::Pandat04)
+}
+
+/// The first column of each CSV line, indexed from 0 like SudachiDict's numeric dictionary forms.
+fn line_surfaces(csv: &str) -> Vec<String> {
+    csv.lines()
+        .map(|line| {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if line.starts_with('"') {
+                parse_csv_row(line).into_iter().next().unwrap_or_default()
+            } else {
+                line.split(',').next().unwrap_or("").to_string()
+            }
+        })
+        .collect()
+}
+
+fn compile(csv: &str, matrix_def: Option<&str>, format: DictFormat) -> Result<Vec<u8>, String> {
+    let surfaces_by_line = line_surfaces(csv);
     let mut per_surface: BTreeMap<String, Vec<PendingEntry>> = BTreeMap::new();
     let mut sig_to_cls: BTreeMap<String, u16> = BTreeMap::new();
     let mut raw_to_cls: BTreeMap<u16, u16> = BTreeMap::new();
@@ -294,7 +397,9 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
         if line.is_empty() {
             continue;
         }
-        if (line_idx == 0 && line.starts_with("IndexForm,")) || line.starts_with("IndexForm,LeftId,") {
+        if (line_idx == 0 && line.starts_with("IndexForm,"))
+            || line.starts_with("IndexForm,LeftId,")
+        {
             continue;
         }
         let cols = parse_csv_row(line);
@@ -329,7 +434,10 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
         let dict_raw = cols.get(13).map(|s| s.as_str()).unwrap_or("");
 
         let (left_cls, right_cls) = if matrix_def.is_some() {
-            let sig = format!("{}\t{}\t{}\t{}\t{}\t{}", pos1, pos2, pos3, pos4, conj_type, conj_form_raw);
+            let sig = format!(
+                "{}\t{}\t{}\t{}\t{}\t{}",
+                pos1, pos2, pos3, pos4, conj_type, conj_form_raw
+            );
             let cls = *sig_to_cls.entry(sig).or_insert_with(|| {
                 let c = next_cls;
                 next_cls = next_cls.saturating_add(1);
@@ -366,7 +474,9 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
             pos_detail.push_str("-さ入れ候補");
         }
 
-        let lemma = extract_lemma(surface, dict_raw, norm_raw);
+        let lemma = extract_lemma(surface, dict_raw, norm_raw, &surfaces_by_line);
+        let norm = first_field(norm_raw).unwrap_or(surface).to_string();
+        let reading = first_field(cols[11].as_str()).unwrap_or("").to_string();
         let conj_form = if conj_form_raw.is_empty() || conj_form_raw == "*" {
             "*".to_string()
         } else {
@@ -384,11 +494,15 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
             if cost < existing.cost {
                 existing.cost = cost;
                 existing.lemma = lemma;
+                existing.norm = norm;
+                existing.reading = reading;
                 existing.is_special |= is_ranuki || is_saire;
             }
         } else {
             bucket.push(PendingEntry {
                 lemma,
+                norm,
+                reading,
                 pos: pos_cat,
                 pos_detail,
                 conj_form,
@@ -460,7 +574,7 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
     };
 
     let entry_count = flat_entries.len();
-    let mut encoded_entries = Vec::with_capacity(entry_count * ENTRY_LEN);
+    let mut encoded_entries = Vec::with_capacity(entry_count * format.entry_len());
     for (surf, e) in &flat_entries {
         let (l_off, l_len) = if e.lemma == *surf {
             (0u32, 0u16)
@@ -479,6 +593,22 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
         push_i16(&mut encoded_entries, e.cost);
         push_u16(&mut encoded_entries, e.left_cls);
         push_u16(&mut encoded_entries, e.right_cls);
+        if format == DictFormat::Pandat04 {
+            let (n_off, n_len) = if e.norm == *surf {
+                (0u32, 0u16)
+            } else {
+                intern_str(&e.norm)
+            };
+            let (r_off, r_len) = if e.reading.is_empty() {
+                (0u32, 0u16)
+            } else {
+                intern_str(&e.reading)
+            };
+            push_u32(&mut encoded_entries, n_off);
+            push_u16(&mut encoded_entries, n_len);
+            push_u32(&mut encoded_entries, r_off);
+            push_u16(&mut encoded_entries, r_len);
+        }
     }
 
     let pos_table_offset_pre = HEADER_LEN + dat.node_count * NODE_LEN + encoded_entries.len();
@@ -503,7 +633,7 @@ pub fn compile_sudachi_csv_with_matrix(csv: &str, matrix_def: Option<&str>) -> R
     };
 
     let mut out = Vec::with_capacity(matrix_offset + encoded_matrix.len());
-    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(format.magic());
     push_u32(&mut out, dat.node_count as u32);
     push_u32(&mut out, entry_count as u32);
     push_u32(&mut out, entries_offset as u32);
@@ -611,7 +741,8 @@ fn compile_matrix_section(
                         if let Some((cost, p5)) = read_int(bytes, p4) {
                             let c1 = rep_for_raw[lid] as usize;
                             let c2 = rep_for_raw[rid] as usize;
-                            flat[c1 * dim + c2] = cost.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                            flat[c1 * dim + c2] =
+                                cost.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
                             pos = p5;
                         }
                     }
@@ -749,10 +880,7 @@ impl DatBuilder {
                 let begin = s - first_b;
                 let max_slot = begin + last_b;
                 self.ensure_cap(max_slot + 1);
-                if edges[1..]
-                    .iter()
-                    .all(|&b| !self.used[begin + (b as usize)])
-                {
+                if edges[1..].iter().all(|&b| !self.used[begin + (b as usize)]) {
                     self.multi_cursor = self.free_next[s];
                     for &b in edges {
                         self.occupy(begin + (b as usize), parent);
@@ -886,7 +1014,29 @@ fn parse_csv_row(line: &str) -> Vec<String> {
     cols
 }
 
-fn extract_lemma(surface: &str, dict_form: &str, norm_form: &str) -> String {
+/// The text before the first comma, unless it is empty or `*`.
+fn first_field(raw: &str) -> Option<&str> {
+    let head = raw.split(',').next().unwrap_or(raw).trim();
+    (!head.is_empty() && head != "*").then_some(head)
+}
+
+/// A numeric dictionary form names the 0-based CSV line whose surface is the lemma.
+fn extract_lemma(
+    surface: &str,
+    dict_form: &str,
+    norm_form: &str,
+    surfaces_by_line: &[String],
+) -> String {
+    if !dict_form.is_empty() && dict_form.bytes().all(|b| b.is_ascii_digit()) {
+        if let Some(line_surface) = dict_form
+            .parse::<usize>()
+            .ok()
+            .and_then(|line| surfaces_by_line.get(line))
+            .filter(|s| !s.is_empty())
+        {
+            return line_surface.clone();
+        }
+    }
     let raw = if !dict_form.is_empty() && dict_form != "*" {
         dict_form
     } else if !norm_form.is_empty() && norm_form != "*" {

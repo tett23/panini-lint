@@ -169,6 +169,10 @@ pub struct Token {
     pub score_milli: i32,
     pub hard_boundary: bool,
     pub placeholder_id: Option<u32>,
+    /// Normalized form from a `PANDAT04` system dictionary.
+    pub norm: Option<String>,
+    /// Reading from a `PANDAT04` system dictionary.
+    pub reading: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,7 +231,17 @@ pub struct DocumentIr {
 }
 
 impl DocumentIr {
+    /// `--emit-ir` and plugin input rows.
     pub fn to_jsonl(&self) -> String {
+        self.jsonl(false)
+    }
+
+    /// The same rows, with `conj_form`, `norm`, and `reading` appended to each `token` row.
+    pub fn to_jsonl_with_morphology(&self) -> String {
+        self.jsonl(true)
+    }
+
+    fn jsonl(&self, morphology: bool) -> String {
         let mut out = String::new();
         out.push_str("{\"kind\":\"header\",\"path\":\"");
         push_json_escaped(&mut out, &self.header.path);
@@ -296,6 +310,24 @@ impl DocumentIr {
             push_json_escaped(&mut out, &tok.lemma);
             out.push_str("\",\"score_milli\":");
             push_i32(&mut out, tok.score_milli);
+            if morphology {
+                out.push_str(",\"conj_form\":\"");
+                push_json_escaped(&mut out, &tok.conj_form);
+                out.push('"');
+                for (key, value) in [("norm", &tok.norm), ("reading", &tok.reading)] {
+                    out.push_str(",\"");
+                    out.push_str(key);
+                    out.push_str("\":");
+                    match value {
+                        Some(text) => {
+                            out.push('"');
+                            push_json_escaped(&mut out, text);
+                            out.push('"');
+                        }
+                        None => out.push_str("null"),
+                    }
+                }
+            }
             out.push_str("}\n");
         }
 

@@ -131,3 +131,107 @@ bin/panini-wikipedia-input history changes.json reviewed.ndjson revisions.json >
 設定は次に文書を検査するときに読み直す。
 `--disable` とプロファイルの `disable` は、個別の規則設定を適用した後で処理する。
 4規則の診断は、`--fix` を使っても原稿を編集しない。
+
+## 判定の過程の記録
+
+[ADR 0006](adr/0006-trace-lint-decisions-and-measure-public-corpora.md) の `--trace` は、lint が診断をどう決めたかを JSONL で書く。
+記録は機械で読むためのもので、`jq` などで集計する。
+
+```text
+panini lint <FILE...> [既存のオプション] [--trace | --trace=<FILE>]
+```
+
+`--trace` は記録を標準出力に書き、ふだんの診断の表示は書かない。
+`--trace=<FILE>` は記録を `<FILE>` に上書きし、標準出力はふだんのとおりとする。
+記録を書けたときの標準エラー出力と終了コードは、`--trace` の有無で変わらない。
+`--trace a.md` の `a.md` は原稿として検査し、出力先のファイルは `=` でつないだ形でだけ指定できる。
+次の指定は、検査の前に終了コード 2 で止まる。
+
+- `--trace=` の後が空か、`<FILE>` を開けない。
+- `--trace` と `--trace=<FILE>` を両方指定した。
+- `--trace` と、`--json`、`--emit-ir`、`--fix` のどれかを同時に指定した。
+
+`--trace=<FILE>` は、`--json`、`--emit-ir`、`--fix` と同時に指定できる。
+`--trace` は `lint` だけのオプションで、ほかのサブコマンドに渡すと終了コード 2 で止まる。
+
+記録は文書ごとに、次の四つの群の行をこの順に持つ。
+
+| 群 | `kind` | 中身 |
+| --- | --- | --- |
+| 文書の始まり | `trace` | `version`、`path`、`input_hash`、`model_hash`、診断に効く設定の `options` |
+| 解析結果 | `header`、`span`、`sentence`、`token`、`syntax` | `--emit-ir` と同じ行。`token` だけは末尾に `conj_form`、`norm` (正規化表記)、`reading` (読み) を足す |
+| 判定 | `decision` | `rule`、`range`、`sentence_id`、`outcome`、`evidence` |
+| 候補 | `candidate` | `id`、`source`、`code`、`range`、`severity`、`message`、`fate` |
+
+`options.dict` は、その文書でシステム辞書を読んだときのハッシュで、読まなかった文書では `null` になる。
+`options.dict_format` は辞書の形式 (`PANDAT03` か `PANDAT04`) で、辞書を読まなかった文書では `dict` と同じく `null` になる。
+
+`candidate` は、絞り込みの前の診断の候補を一件ずつ示す。
+`fate` は、診断として出た `emitted`、`ja-usage` か prh の規則に置き換えた `superseded` (置き換えた側を `by` に持つ)、`off` にした `disabled`、`--no-notices` と `--silence-info` で黙らせた `silenced` のどれかである。
+`severity` は候補を作った解析が付けた重大度で、`emitted` の候補は出した重大度を `emitted_severity` に持つ。
+
+`decision` を出す規則と判定は次のとおりである。
+`range` は、その規則が診断を出すときの範囲と同じである。
+例外は `ja-usage/style-mix` の組の行で、組の最初の文末から最後の文末までを `range` に持ち、`sentence_id` は `null` である。
+
+| 規則 | 判定 (`outcome`) |
+| --- | --- |
+| `ja-usage/ra-nuki`、`ja-usage/sa-ire` | `match` |
+| `ja-usage/okurigana` | `match`、`allowed-variant` (告示の許容形か `allow` に当たった形) |
+| `ja-usage/style-mix` | 文末ごとに `plain`、`polite`、`unclassified`。組ごとに基準にした文体 |
+| `typo` | `warn`、`below-keep-margin`、`below-runner-up-margin` |
+| `P02006` | `match`、`known` |
+| `P03001` | `match`、`agree` |
+| `P03002` | `match` |
+
+`typo` は、第 1 位の候補が原文の維持 (`keep`) を上回った位置をすべて記録する。
+`keep` との差が `margin` に届かなければ `below-keep-margin`、届いて第 2 位との差が届かなければ `below-runner-up-margin` になる。
+
+### システム辞書の形式
+
+`panini dict-build` は、SudachiDict の CSV の正規化表記と読みを項目ごとに保存する `PANDAT04` を書く。
+CSV の辞書形の列が行番号 (0 から数える) のときは、その行の表層を基本形にする。
+複数の行をまとめた項目は、コストの最も低い行の基本形、正規化表記、読みを持つ。
+解析は `PANDAT03` と `PANDAT04` の両方を読む。
+`PANDAT03` の辞書と組み込みの最小辞書で解析した形態素と、日本語でない形態素では、記録の `norm` と `reading` が `null` になる。
+
+## 公開コーパスでの計測
+
+[ADR 0006](adr/0006-trace-lint-decisions-and-measure-public-corpora.md) の四つのスクリプトは、青空文庫と Project Gutenberg の作品で lint の誤警告と著者の表記の癖を測る。
+取得した本文と計測の結果はコミットせず、リポジトリの外か、`.gitignore` にある `.corpus/` に置く。
+スクリプトは `/bin/sh` で動き、macOS の BSD 版と GNU 版のどちらのコマンドでも動く。
+ほかに `curl`、`unzip`、`iconv`、`jq` と、`shasum` か `sha256sum` を使う。
+
+```text
+bin/panini-corpus-select aozora|gutenberg <CATALOG.csv> > <LIST.tsv>
+bin/panini-corpus-fetch aozora|gutenberg <LIST.tsv> <OUT_DIR>
+bin/panini-corpus-measure aozora|gutenberg <LIST.tsv> <TEXT_DIR> <RESULT_DIR> [-- <panini lint のオプション>...]
+bin/panini-corpus-profile [--by author|edition] <LIST.tsv> <RESULT_DIR>
+```
+
+`panini-corpus-select` は、人が取得した作品一覧の CSV から、10 作品以上を持つ著者を 10 人まで選び、1 人 10 作品ずつ、最大 100 件を TSV に書く。
+選んだ一覧は [aozora.tsv](research/corpus/aozora.tsv) と [gutenberg.tsv](research/corpus/gutenberg.tsv) で、作品の ID、題、著者の ID、著者、本文の URL、底本、入力者の 7 列を持つ。
+選ぶ条件と並べ方は [ADR 0006](adr/0006-trace-lint-decisions-and-measure-public-corpora.md) の「公開コーパスの取得と計測」に従う。
+
+`panini-corpus-fetch` は、一覧の本文を取得して UTF-8 の平文 `<OUT_DIR>/<ID>.txt` にし、取得した原本を `raw/` に、作品ごとの取得の記録を `manifest.tsv` に置く。
+同じホストへの要求の間は 2 秒空け、平文がすでにある作品は取り直さない。
+Gutenberg はミラー `https://gutenberg.pglaf.org/` から取り、環境変数 `PANINI_GUTENBERG_MIRROR` で変えられる。
+取得や変換に失敗した作品は `failures.tsv` に書き、一件でも失敗があれば終了コード 1 で終わる。
+
+`panini-corpus-measure` は、作品ごとに `panini lint --json --trace=<RESULT_DIR>/<ID>.trace.jsonl` を動かし、診断を `<RESULT_DIR>/<ID>.json` に、集計を `works.tsv`、`counts.tsv`、`sample.tsv` に書く。
+計測に失敗した作品は `failures.tsv` に書いて続け、一件でもあれば終了コード 1 で終わる。
+`panini` の実行ファイルは環境変数 `PANINI` で指定できる。
+スクリプトは `--` の後のオプションをそのまま `panini lint` に渡す。
+日本語の計測では、使う人が `--` の後に [panini.toml](research/corpus/panini.toml) を `--config` で、`PANDAT04` の辞書を `--dict` で並べる。
+
+```text
+bin/panini-corpus-measure aozora docs/research/corpus/aozora.tsv <TEXT_DIR> <RESULT_DIR> -- --lang ja --config docs/research/corpus/panini.toml --dict <PANDAT04 の辞書>
+```
+
+システム辞書を読まずに日本語を計測した作品があれば、終了コード 1 で終わる。
+
+`panini-corpus-profile` は、日本語の一覧だけを受け、記録の `token` の行を著者ごと (`--by edition` では著者と底本の組ごと) に集め、最も多い表層形を方針として、方針から外れた表記を `okurigana`、`kanji`、`hiraku`、`other` に分けて数える。
+結果は `<RESULT_DIR>/profile/` の `profile.tsv`、`variants.tsv`、`examples.tsv`、`okurigana-diagnostics.tsv` である。
+比べる形態素が一つも無いとき (`PANDAT03` の辞書で計測したときなど) は、終了コード 1 で終わる。
+
+スクリプトのテストは `bin/tests/run` で動かし、ネットワークを使わない。

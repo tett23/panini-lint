@@ -2,12 +2,13 @@
 
 use alloc::collections::BTreeMap;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use poc_core::diag::{Diagnostic, DiagnosticCode, Severity};
 use poc_core::ir::{DocumentIr, LangCode, PosCategory, SpanKind, StructuralSpan, Token};
 use poc_core::span::ByteRange;
+use poc_core::trace::{NoTrace, TraceDecision, TraceSink, TraceValue, object};
 
 use crate::JaDictionaryStack;
 
@@ -78,10 +79,20 @@ enum Style {
     Polite,
 }
 
+impl Style {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Polite => "polite",
+        }
+    }
+}
+
 struct Ending {
     range: ByteRange,
     style: Style,
     severity: Severity,
+    sentence_id: u32,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -133,8 +144,23 @@ pub fn check(
     settings: &Settings,
     dictionary: &JaDictionaryStack,
 ) -> Vec<Diagnostic> {
+    check_traced(ir, settings, dictionary, &mut NoTrace)
+}
+
+fn rule_name(suffix: &str) -> String {
+    format!("{NAME}/{suffix}")
+}
+
+/// Like [`check`], recording the decisions of the four rules in `sink`.
+pub fn check_traced<S: TraceSink>(
+    ir: &DocumentIr,
+    settings: &Settings,
+    dictionary: &JaDictionaryStack,
+    sink: &mut S,
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     let mut ending_groups: BTreeMap<StyleGroup, Vec<Ending>> = BTreeMap::new();
+    let mut unclassified: BTreeMap<StyleGroup, Vec<(ByteRange, u32)>> = BTreeMap::new();
     let mut tokens_by_sentence: BTreeMap<u32, Vec<&Token>> = BTreeMap::new();
     for token in &ir.tokens {
         tokens_by_sentence
@@ -190,6 +216,29 @@ pub fn check(
                 if let Some(severity) = rule.severity_for(scope(range).0) {
                     let text = projected_text(ir, range);
                     if !rule.allow.iter().any(|allowed| allowed == text) {
+                        sink.decision(|| TraceDecision {
+                            rule: rule_name(suffix),
+                            range: ir.projection.to_source_range(range),
+                            sentence_id: Some(sentence.id),
+                            outcome: "match".into(),
+                            evidence: object([(
+                                "tokens",
+                                TraceValue::List(
+                                    rest[..conjugated_count]
+                                        .iter()
+                                        .map(|token| {
+                                            TraceValue::Object(object([
+                                                ("range", token.source_range.into()),
+                                                ("surface", token.surface.as_str().into()),
+                                                ("lemma", token.lemma.as_str().into()),
+                                                ("pos", token.pos_detail.as_str().into()),
+                                                ("conj_form", token.conj_form.as_str().into()),
+                                            ]))
+                                        })
+                                        .collect(),
+                                ),
+                            )]),
+                        });
                         diagnostics.push(diagnostic(
                             ir,
                             range,
@@ -206,13 +255,31 @@ pub fn check(
         }
 
         for (range, entry) in okurigana(ir, tokens, settings.accept_official_variants) {
+            let decide = |outcome: &str| TraceDecision {
+                rule: rule_name(OKURIGANA),
+                range: ir.projection.to_source_range(range),
+                sentence_id: Some(sentence.id),
+                outcome: outcome.to_string(),
+                evidence: object([
+                    ("variant", entry.variant.into()),
+                    ("preferred", entry.preferred.into()),
+                    ("official_variant", entry.official_variant.into()),
+                ]),
+            };
+            if entry.official_variant && settings.accept_official_variants {
+                sink.decision(|| decide("allowed-variant"));
+                continue;
+            }
             if let Some(severity) = settings.okurigana.severity_for(scope(range).0) {
-                if !settings
+                if settings
                     .okurigana
                     .allow
                     .iter()
                     .any(|allowed| allowed == entry.variant)
                 {
+                    sink.decision(|| decide("allowed-variant"));
+                } else {
+                    sink.decision(|| decide("match"));
                     diagnostics.push(diagnostic(
                         ir,
                         range,
@@ -227,7 +294,9 @@ pub fn check(
             }
         }
 
-        if let Some((style, range)) = sentence_ending(tokens) {
+        if let Some((index, last)) = ending_token(tokens) {
+            let classified = classify_ending(tokens, index, last);
+            let range = classified.map_or(last.projected_range, |(_, range)| range);
             let (kind, start) = scope(range);
             if let Some(severity) = settings.style_mix.severity_for(kind) {
                 let group = if kind == SpanKind::Paragraph {
@@ -236,16 +305,37 @@ pub fn check(
                 } else {
                     StyleGroup::Structure(span.id, start)
                 };
-                ending_groups.entry(group).or_default().push(Ending {
-                    range,
-                    style,
-                    severity,
-                });
+                match classified {
+                    Some((style, _)) => ending_groups.entry(group).or_default().push(Ending {
+                        range,
+                        style,
+                        severity,
+                        sentence_id: sentence.id,
+                    }),
+                    None => unclassified
+                        .entry(group)
+                        .or_default()
+                        .push((range, sentence.id)),
+                }
             }
         }
     }
 
-    for endings in ending_groups.values_mut() {
+    let ending_decision =
+        |range: ByteRange, sentence_id: u32, outcome: &str, group: Option<usize>| TraceDecision {
+            rule: rule_name(STYLE_MIX),
+            range: ir.projection.to_source_range(range),
+            sentence_id: Some(sentence_id),
+            outcome: outcome.to_string(),
+            evidence: object([
+                (
+                    "predicate_range",
+                    ir.projection.to_source_range(range).into(),
+                ),
+                ("group", group.map(|g| g as i64).into()),
+            ]),
+        };
+    for (group_index, (group, endings)) in ending_groups.iter_mut().enumerate() {
         endings.sort_by_key(|end| end.range.start);
         let style = match settings.style_mode {
             StyleMode::Plain => Style::Plain,
@@ -262,6 +352,53 @@ pub fn check(
                 }
             }
         };
+        for end in endings.iter() {
+            sink.decision(|| {
+                ending_decision(
+                    end.range,
+                    end.sentence_id,
+                    end.style.as_str(),
+                    Some(group_index),
+                )
+            });
+        }
+        for &(range, sentence_id) in unclassified.remove(group).iter().flatten() {
+            sink.decision(|| {
+                ending_decision(range, sentence_id, "unclassified", Some(group_index))
+            });
+        }
+        sink.decision(|| {
+            let plain = endings
+                .iter()
+                .filter(|end| end.style == Style::Plain)
+                .count() as i64;
+            let first = endings.first().map_or(0, |end| end.range.start);
+            let last = endings
+                .iter()
+                .map(|end| end.range.end)
+                .max()
+                .unwrap_or(first);
+            TraceDecision {
+                rule: rule_name(STYLE_MIX),
+                range: ir.projection.to_source_range(ByteRange::new(first, last)),
+                sentence_id: None,
+                outcome: style.as_str().into(),
+                evidence: object([
+                    ("group", (group_index as i64).into()),
+                    ("plain", plain.into()),
+                    ("polite", (endings.len() as i64 - plain).into()),
+                    (
+                        "mode",
+                        match settings.style_mode {
+                            StyleMode::Consistent => "consistent",
+                            StyleMode::Plain => "plain",
+                            StyleMode::Polite => "polite",
+                        }
+                        .into(),
+                    ),
+                ]),
+            }
+        });
         let expected = if style == Style::Plain {
             "常体"
         } else {
@@ -276,6 +413,9 @@ pub fn check(
                 format!("文末を確認してください。この範囲では{expected}を使います"),
             )
         }));
+    }
+    for (range, sentence_id) in unclassified.into_values().flatten() {
+        sink.decision(|| ending_decision(range, sentence_id, "unclassified", None));
     }
     diagnostics
 }
@@ -425,12 +565,16 @@ fn tail_len(tokens: &[&Token]) -> usize {
     count
 }
 
-fn sentence_ending(tokens: &[&Token]) -> Option<(Style, ByteRange)> {
-    let (i, &end) = tokens.iter().enumerate().rfind(|(_, token)| {
+/// The last token that is neither closing punctuation nor a sentence-final particle.
+fn ending_token<'a>(tokens: &[&'a Token]) -> Option<(usize, &'a Token)> {
+    tokens.iter().copied().enumerate().rfind(|(_, token)| {
         !token.surface.chars().all(|ch| {
             ch.is_whitespace() || matches!(ch, '。' | '！' | '？' | '!' | '?' | '.' | '」' | '』')
         }) && !(token.pos == PosCategory::Particle && token.pos_detail.contains("終助詞"))
-    })?;
+    })
+}
+
+fn classify_ending(tokens: &[&Token], i: usize, end: &Token) -> Option<(Style, ByteRange)> {
     if end.pos == PosCategory::AuxiliaryVerb {
         let mut marker = end;
         if matches!(end.surface.as_str(), "た" | "ん") {
@@ -501,19 +645,20 @@ const OKURIGANA_TABLE: &[Okurigana] = &[
     },
 ];
 
+/// Table entries found at token boundaries. At one start, every accepted official
+/// variant that matches is yielded, followed by at most one other entry.
 fn okurigana<'a>(
     ir: &'a DocumentIr,
     tokens: &'a [&'a Token],
     accept_official_variants: bool,
 ) -> impl Iterator<Item = (ByteRange, &'static Okurigana)> + 'a {
-    tokens.iter().enumerate().filter_map(move |(i, first)| {
+    tokens.iter().enumerate().flat_map(move |(i, first)| {
         let start = first.projected_range.start;
         let tail = &ir.projection.projected[start as usize..];
-        for entry in OKURIGANA_TABLE {
-            if (entry.official_variant && accept_official_variants)
-                || !tail.starts_with(entry.variant)
-            {
-                continue;
+        let mut done = false;
+        OKURIGANA_TABLE.iter().filter_map(move |entry| {
+            if done || !tail.starts_with(entry.variant) {
+                return None;
             }
             let end = start + entry.variant.len() as u32;
             let mut previous = None;
@@ -525,6 +670,7 @@ fn okurigana<'a>(
                     break;
                 }
                 if token.projected_range.end == end {
+                    done = !(entry.official_variant && accept_official_variants);
                     return Some((ByteRange::new(start, end), entry));
                 }
                 if token.projected_range.end > end {
@@ -532,7 +678,7 @@ fn okurigana<'a>(
                 }
                 previous = Some(token);
             }
-        }
-        None
+            None
+        })
     })
 }

@@ -10,9 +10,18 @@ use poc_core::diag::{Diagnostic, DiagnosticCode, FixSuggestion, Severity};
 use poc_core::ir::{DocumentIr, LangCode, PosCategory, SpanKind, Token};
 use poc_core::placeholder::{BatchimHint, EnNumberHint};
 use poc_core::span::ByteRange;
+use poc_core::trace::{NoTrace, TraceDecision, TraceSink, object};
 
 /// Analyze English, Chinese, and Korean spans present in a `DocumentIr`.
 pub fn analyze_multilingual(ir: &mut DocumentIr) -> Vec<Diagnostic> {
+    analyze_multilingual_traced(ir, &mut NoTrace)
+}
+
+/// Like [`analyze_multilingual`], recording the `P03001` and `P03002` decisions in `sink`.
+pub fn analyze_multilingual_traced<S: TraceSink>(
+    ir: &mut DocumentIr,
+    sink: &mut S,
+) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let mut next_tok_id = ir.tokens.len() as u32;
     let sentences = ir.sentences.clone();
@@ -37,6 +46,7 @@ pub fn analyze_multilingual(ir: &mut DocumentIr) -> Vec<Diagnostic> {
                     text,
                     ir,
                     &mut next_tok_id,
+                    sink,
                 );
                 ir.tokens.extend(toks);
                 diags.extend(d);
@@ -72,13 +82,14 @@ pub fn analyze_multilingual(ir: &mut DocumentIr) -> Vec<Diagnostic> {
     diags
 }
 
-fn analyze_en_sentence(
+fn analyze_en_sentence<S: TraceSink>(
     path: &str,
     sent_id: u32,
     base_proj: u32,
     text: &str,
     ir: &DocumentIr,
     next_tok_id: &mut u32,
+    sink: &mut S,
 ) -> (Vec<Token>, Vec<Diagnostic>) {
     let mut tokens = Vec::new();
     let mut diags = Vec::new();
@@ -105,6 +116,8 @@ fn analyze_en_sentence(
                     score_milli: 1500,
                     hard_boundary: true,
                     placeholder_id: Some(ph.id),
+                    norm: None,
+                    reading: None,
                 });
                 *next_tok_id += 1;
                 idx += len;
@@ -164,6 +177,8 @@ fn analyze_en_sentence(
             score_milli: 900,
             hard_boundary: false,
             placeholder_id: None,
+            norm: None,
+            reading: None,
         });
         *next_tok_id += 1;
         idx = end;
@@ -181,6 +196,16 @@ fn analyze_en_sentence(
             && a.surface.bytes().all(|x| x.is_ascii_alphabetic())
             && b.surface.bytes().all(|x| x.is_ascii_alphabetic())
         {
+            sink.decision(|| TraceDecision {
+                rule: "P03002".into(),
+                range: b.source_range,
+                sentence_id: Some(sent_id),
+                outcome: "match".into(),
+                evidence: object([
+                    ("word", b.surface.as_str().into()),
+                    ("previous_range", a.source_range.into()),
+                ]),
+            });
             diags.push(Diagnostic {
                 path: path.to_string(),
                 range: b.source_range,
@@ -207,9 +232,35 @@ fn analyze_en_sentence(
                 Some(starts_with_en_vowel_sound(&b.surface))
             };
             if let Some(expect_an) = needs_an {
-                if (a.lemma == "a" && expect_an) || (a.lemma == "an" && !expect_an) {
+                let mismatch = (a.lemma == "a" && expect_an) || (a.lemma == "an" && !expect_an);
+                sink.decision(|| TraceDecision {
+                    rule: "P03001".into(),
+                    range: a.source_range,
+                    sentence_id: Some(sent_id),
+                    outcome: if mismatch { "match" } else { "agree" }.into(),
+                    evidence: object([
+                        ("article", a.surface.as_str().into()),
+                        ("next", b.surface.as_str().into()),
+                        ("next_range", b.source_range.into()),
+                        (
+                            "basis",
+                            if b.placeholder_id.is_some() {
+                                "placeholder"
+                            } else {
+                                "spelling"
+                            }
+                            .into(),
+                        ),
+                        ("expected", if expect_an { "an" } else { "a" }.into()),
+                    ]),
+                });
+                if mismatch {
                     let expected = if expect_an {
-                        if a.surface.starts_with('A') { "An" } else { "an" }
+                        if a.surface.starts_with('A') {
+                            "An"
+                        } else {
+                            "an"
+                        }
                     } else if a.surface.starts_with('A') {
                         "A"
                     } else {
@@ -257,10 +308,37 @@ fn lemmatize_en(lower: &str) -> String {
     }
     if matches!(
         lower,
-        "this" | "that" | "his" | "hers" | "ours" | "yours" | "theirs" | "its" | "has"
-            | "does" | "goes" | "yes" | "bus" | "plus" | "thus" | "less" | "news"
-            | "series" | "species" | "red" | "bed" | "fed" | "led" | "king" | "ring"
-            | "sing" | "wing" | "thing" | "bring" | "string" | "spring"
+        "this"
+            | "that"
+            | "his"
+            | "hers"
+            | "ours"
+            | "yours"
+            | "theirs"
+            | "its"
+            | "has"
+            | "does"
+            | "goes"
+            | "yes"
+            | "bus"
+            | "plus"
+            | "thus"
+            | "less"
+            | "news"
+            | "series"
+            | "species"
+            | "red"
+            | "bed"
+            | "fed"
+            | "led"
+            | "king"
+            | "ring"
+            | "sing"
+            | "wing"
+            | "thing"
+            | "bring"
+            | "string"
+            | "spring"
     ) {
         return lower.to_string();
     }
@@ -300,7 +378,8 @@ fn lemmatize_en(lower: &str) -> String {
     }
     if lower.len() > 5 && lower.ends_with("ing") {
         let stem = &lower[..lower.len() - 3];
-        if stem.ends_with('z') || stem.ends_with('v') || stem.ends_with('t') && stem.ends_with("at") {
+        if stem.ends_with('z') || stem.ends_with('v') || stem.ends_with('t') && stem.ends_with("at")
+        {
             return format!("{}e", stem);
         }
         return stem.to_string();
@@ -317,8 +396,8 @@ fn analyze_zh_sentence(
     next_tok_id: &mut u32,
 ) -> (Vec<Token>, Vec<Diagnostic>) {
     const ZH_LEXICON: &[&str] = &[
-        "我们", "我們", "这里", "這裏", "这个", "這個", "语言", "語言", "软件", "軟體", "中国", "中國",
-        "需要", "使用", "可以", "测试", "測試",
+        "我们", "我們", "这里", "這裏", "这个", "這個", "语言", "語言", "软件", "軟體", "中国",
+        "中國", "需要", "使用", "可以", "测试", "測試",
     ];
     let mut tokens = Vec::new();
     let mut diags = Vec::new();
@@ -337,7 +416,10 @@ fn analyze_zh_sentence(
         let s_range = ir.projection.to_source_range(p_range);
 
         for (c_off, ch) in surf.char_indices() {
-            let c_src = ByteRange::new(s_range.start + c_off as u32, s_range.start + (c_off + ch.len_utf8()) as u32);
+            let c_src = ByteRange::new(
+                s_range.start + c_off as u32,
+                s_range.start + (c_off + ch.len_utf8()) as u32,
+            );
             if matches!(ch, '们' | '这' | '个' | '语' | '体' | '国' | '测') {
                 simp_ranges.push(c_src);
             } else if matches!(ch, '們' | '這' | '個' | '語' | '體' | '國' | '測') {
@@ -352,12 +434,18 @@ fn analyze_zh_sentence(
             projected_range: p_range,
             surface: surf.to_string(),
             lemma: surf.to_string(),
-            pos: if matched.is_some() { PosCategory::NounGeneral } else { PosCategory::Unknown },
+            pos: if matched.is_some() {
+                PosCategory::NounGeneral
+            } else {
+                PosCategory::Unknown
+            },
             pos_detail: "ZH".to_string(),
             conj_form: "*".to_string(),
             score_milli: 800,
             hard_boundary: false,
             placeholder_id: None,
+            norm: None,
+            reading: None,
         });
         *next_tok_id += 1;
         idx += len;
@@ -434,6 +522,8 @@ fn analyze_ko_sentence(
                     score_milli: 1500,
                     hard_boundary: true,
                     placeholder_id: Some(ph.id),
+                    norm: None,
+                    reading: None,
                 });
                 *next_tok_id += 1;
                 idx += len;
@@ -486,6 +576,8 @@ fn analyze_ko_sentence(
                 score_milli: 900,
                 hard_boundary: false,
                 placeholder_id: None,
+                norm: None,
+                reading: None,
             });
             *next_tok_id += 1;
 
@@ -504,6 +596,8 @@ fn analyze_ko_sentence(
                 score_milli: 950,
                 hard_boundary: false,
                 placeholder_id: None,
+                norm: None,
+                reading: None,
             });
             *next_tok_id += 1;
 
@@ -543,20 +637,33 @@ fn analyze_ko_sentence(
                 projected_range: p_range,
                 surface: word.to_string(),
                 lemma: word.to_string(),
-                pos: if is_part { PosCategory::Particle } else { PosCategory::NounGeneral },
-                pos_detail: if is_part { "JKS".to_string() } else { "NN".to_string() },
+                pos: if is_part {
+                    PosCategory::Particle
+                } else {
+                    PosCategory::NounGeneral
+                },
+                pos_detail: if is_part {
+                    "JKS".to_string()
+                } else {
+                    "NN".to_string()
+                },
                 conj_form: "*".to_string(),
                 score_milli: 850,
                 hard_boundary: false,
                 placeholder_id: None,
+                norm: None,
+                reading: None,
             });
             *next_tok_id += 1;
 
             // Check placeholder immediately followed by a Korean particle (e.g. `##1##가` / `` `code`을 ``).
-            if let Some((_p, expected_alt, req_batchim)) = KO_PARTICLES.iter().find(|(p, _, _)| word == *p).copied() {
+            if let Some((_p, expected_alt, req_batchim)) =
+                KO_PARTICLES.iter().find(|(p, _, _)| word == *p).copied()
+            {
                 if let Some(prev) = prev_tok {
                     if let Some(ph_id) = prev.placeholder_id {
-                        if let Some(ph) = ir.projection.placeholders.iter().find(|x| x.id == ph_id) {
+                        if let Some(ph) = ir.projection.placeholders.iter().find(|x| x.id == ph_id)
+                        {
                             let mismatch = match ph.ko_batchim {
                                 BatchimHint::Yes => !req_batchim,
                                 BatchimHint::No => req_batchim,
@@ -594,7 +701,7 @@ fn analyze_ko_sentence(
 
 #[cfg(test)]
 mod tests {
-    use poc_markup::{parse_document, InputFormat};
+    use poc_markup::{InputFormat, parse_document};
 
     use super::*;
 
@@ -603,12 +710,19 @@ mod tests {
         let text = "Read a `item` and an book. Check the the doc.";
         let mut parsed = parse_document("en.md", text, InputFormat::Markdown, LangCode::En, "m");
         let diags = analyze_multilingual(&mut parsed.ir);
-        assert!(diags.iter().any(|d| d.code.as_str() == "P03001" && d.suggestion.as_ref().unwrap().replacement == "an"));
-        assert!(diags.iter().any(|d| d.code.as_str() == "P03001" && d.suggestion.as_ref().unwrap().replacement == "a"));
+        assert!(
+            diags.iter().any(|d| d.code.as_str() == "P03001"
+                && d.suggestion.as_ref().unwrap().replacement == "an")
+        );
+        assert!(
+            diags.iter().any(|d| d.code.as_str() == "P03001"
+                && d.suggestion.as_ref().unwrap().replacement == "a")
+        );
         assert!(diags.iter().any(|d| d.code.as_str() == "P03002"));
 
         let jp_in_en = "ここに書いた値は、どのファイルからも [code: @import] なしで参照できます。";
-        let mut parsed_jp = parse_document("mix.gm", jp_in_en, InputFormat::GolemGm, LangCode::En, "m");
+        let mut parsed_jp =
+            parse_document("mix.gm", jp_in_en, InputFormat::GolemGm, LangCode::En, "m");
         let diags_jp = analyze_multilingual(&mut parsed_jp.ir);
         assert!(
             !diags_jp.iter().any(|d| d.code.as_str() == "P03002"),
