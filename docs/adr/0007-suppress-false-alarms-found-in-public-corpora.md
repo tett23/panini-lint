@@ -1,6 +1,6 @@
 # ADR 0007: 公開コーパスで見つかった誤警告を抑える
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
