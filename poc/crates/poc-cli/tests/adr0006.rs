@@ -486,7 +486,9 @@ fn adr0006_i6_style_mix_groups_count_their_endings() {
         .filter(|d| d["evidence"].get("plain").is_some())
         .collect();
     assert_eq!(groups.len(), 1, "{all:?}");
-    assert_eq!(groups[0]["outcome"], "plain");
+    // ADR 0008: `consistent` compares each ending with its neighbors.
+    assert_eq!(groups[0]["outcome"], "neighbors");
+    assert_eq!(groups[0]["evidence"]["window"], 3);
     assert_eq!(groups[0]["evidence"]["plain"], 2);
     assert_eq!(groups[0]["evidence"]["polite"], 1);
     assert_eq!(groups[0]["evidence"]["mode"], "consistent");

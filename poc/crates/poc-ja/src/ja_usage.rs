@@ -57,6 +57,8 @@ pub struct Settings {
     pub style_mix: Rule,
     pub okurigana: Rule,
     pub style_mode: StyleMode,
+    /// How many classified endings on each side `consistent` compares (ADR 0008).
+    pub style_window: usize,
     pub accept_official_variants: bool,
 }
 
@@ -68,6 +70,7 @@ impl Default for Settings {
             style_mix: Rule::default(),
             okurigana: Rule::default(),
             style_mode: StyleMode::Consistent,
+            style_window: 3,
             accept_official_variants: true,
         }
     }
@@ -86,6 +89,20 @@ impl Style {
             Self::Polite => "polite",
         }
     }
+
+    const fn as_japanese(self) -> &'static str {
+        match self {
+            Self::Plain => "常体",
+            Self::Polite => "敬体",
+        }
+    }
+
+    const fn other(self) -> Self {
+        match self {
+            Self::Plain => Self::Polite,
+            Self::Polite => Self::Plain,
+        }
+    }
 }
 
 struct Ending {
@@ -93,6 +110,31 @@ struct Ending {
     style: Style,
     severity: Severity,
     sentence_id: u32,
+}
+
+/// The classified endings of the same group next to one ending (ADR 0008).
+#[derive(Clone, Copy)]
+struct Neighbors {
+    count: usize,
+    opposite: usize,
+}
+
+/// Up to `window` endings before and after `endings[index]`, which are in source order.
+fn neighbors(endings: &[Ending], index: usize, window: usize) -> Neighbors {
+    let style = endings[index].style;
+    let near = endings[index.saturating_sub(window)..index]
+        .iter()
+        .chain(endings.iter().skip(index + 1).take(window));
+    near.fold(
+        Neighbors {
+            count: 0,
+            opposite: 0,
+        },
+        |acc, end| Neighbors {
+            count: acc.count + 1,
+            opposite: acc.opposite + usize::from(end.style != style),
+        },
+    )
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -321,50 +363,78 @@ pub fn check_traced<S: TraceSink>(
         }
     }
 
-    let ending_decision =
-        |range: ByteRange, sentence_id: u32, outcome: &str, group: Option<usize>| TraceDecision {
+    let ending_decision = |range: ByteRange,
+                           sentence_id: u32,
+                           outcome: &str,
+                           group: Option<usize>,
+                           near: Option<Neighbors>| {
+        let mut evidence = object([
+            (
+                "predicate_range",
+                ir.projection.to_source_range(range).into(),
+            ),
+            ("group", group.map(|g| g as i64).into()),
+        ]);
+        evidence.extend(near.into_iter().flat_map(|near| {
+            object([
+                ("neighbors", (near.count as i64).into()),
+                ("opposite", (near.opposite as i64).into()),
+            ])
+        }));
+        TraceDecision {
             rule: rule_name(STYLE_MIX),
             range: ir.projection.to_source_range(range),
             sentence_id: Some(sentence_id),
             outcome: outcome.to_string(),
-            evidence: object([
-                (
-                    "predicate_range",
-                    ir.projection.to_source_range(range).into(),
-                ),
-                ("group", group.map(|g| g as i64).into()),
-            ]),
-        };
+            evidence,
+        }
+    };
+    let mode = match settings.style_mode {
+        StyleMode::Consistent => "consistent",
+        StyleMode::Plain => "plain",
+        StyleMode::Polite => "polite",
+    };
     for (group_index, (group, endings)) in ending_groups.iter_mut().enumerate() {
         endings.sort_by_key(|end| end.range.start);
-        let style = match settings.style_mode {
-            StyleMode::Plain => Style::Plain,
-            StyleMode::Polite => Style::Polite,
-            StyleMode::Consistent => {
-                let plain = endings
+        // ADR 0008: `consistent` compares each ending with its neighbors; the fixed
+        // modes compare it with the configured style.
+        let judged: Vec<(&Ending, Option<Neighbors>, Option<Style>)> = match settings.style_mode {
+            StyleMode::Consistent => endings
+                .iter()
+                .enumerate()
+                .map(|(index, end)| {
+                    let near = neighbors(endings, index, settings.style_window);
+                    let flagged =
+                        near.count >= settings.style_window && near.opposite == near.count;
+                    (end, Some(near), flagged.then(|| end.style.other()))
+                })
+                .collect(),
+            StyleMode::Plain | StyleMode::Polite => {
+                let style = if matches!(settings.style_mode, StyleMode::Plain) {
+                    Style::Plain
+                } else {
+                    Style::Polite
+                };
+                endings
                     .iter()
-                    .filter(|end| end.style == Style::Plain)
-                    .count();
-                match plain.cmp(&(endings.len() - plain)) {
-                    core::cmp::Ordering::Less => Style::Polite,
-                    core::cmp::Ordering::Greater => Style::Plain,
-                    core::cmp::Ordering::Equal => endings[0].style,
-                }
+                    .map(|end| (end, None, (end.style != style).then_some(style)))
+                    .collect()
             }
         };
-        for end in endings.iter() {
+        for &(end, near, _) in &judged {
             sink.decision(|| {
                 ending_decision(
                     end.range,
                     end.sentence_id,
                     end.style.as_str(),
                     Some(group_index),
+                    near,
                 )
             });
         }
         for &(range, sentence_id) in unclassified.remove(group).iter().flatten() {
             sink.decision(|| {
-                ending_decision(range, sentence_id, "unclassified", Some(group_index))
+                ending_decision(range, sentence_id, "unclassified", Some(group_index), None)
             });
         }
         sink.decision(|| {
@@ -378,44 +448,40 @@ pub fn check_traced<S: TraceSink>(
                 .map(|end| end.range.end)
                 .max()
                 .unwrap_or(first);
+            let mut evidence = object([
+                ("group", (group_index as i64).into()),
+                ("plain", plain.into()),
+                ("polite", (endings.len() as i64 - plain).into()),
+                ("mode", mode.into()),
+            ]);
+            let outcome = match settings.style_mode {
+                StyleMode::Consistent => {
+                    evidence.extend(object([("window", (settings.style_window as i64).into())]));
+                    "neighbors"
+                }
+                StyleMode::Plain => Style::Plain.as_str(),
+                StyleMode::Polite => Style::Polite.as_str(),
+            };
             TraceDecision {
                 rule: rule_name(STYLE_MIX),
                 range: ir.projection.to_source_range(ByteRange::new(first, last)),
                 sentence_id: None,
-                outcome: style.as_str().into(),
-                evidence: object([
-                    ("group", (group_index as i64).into()),
-                    ("plain", plain.into()),
-                    ("polite", (endings.len() as i64 - plain).into()),
-                    (
-                        "mode",
-                        match settings.style_mode {
-                            StyleMode::Consistent => "consistent",
-                            StyleMode::Plain => "plain",
-                            StyleMode::Polite => "polite",
-                        }
-                        .into(),
-                    ),
-                ]),
+                outcome: outcome.into(),
+                evidence,
             }
         });
-        let expected = if style == Style::Plain {
-            "常体"
-        } else {
-            "敬体"
-        };
-        diagnostics.extend(endings.iter().filter(|end| end.style != style).map(|end| {
-            diagnostic(
-                ir,
-                end.range,
-                STYLE_MIX,
-                end.severity,
-                format!("文末を確認してください。この範囲では{expected}を使います"),
-            )
+        diagnostics.extend(judged.iter().filter_map(|&(end, near, expected)| {
+            let expected = expected?.as_japanese();
+            let message = if near.is_some() {
+                format!("文末を確認してください。前後の文末は{expected}です")
+            } else {
+                format!("文末を確認してください。この範囲では{expected}を使います")
+            };
+            Some(diagnostic(ir, end.range, STYLE_MIX, end.severity, message))
         }));
     }
     for (range, sentence_id) in unclassified.into_values().flatten() {
-        sink.decision(|| ending_decision(range, sentence_id, "unclassified", None));
+        sink.decision(|| ending_decision(range, sentence_id, "unclassified", None, None));
     }
     diagnostics
 }
@@ -601,17 +667,27 @@ fn ending_token<'a>(tokens: &[&'a Token]) -> Option<(usize, &'a Token)> {
 }
 
 fn classify_ending(tokens: &[&Token], i: usize, end: &Token) -> Option<(Style, ByteRange)> {
-    if end.pos == PosCategory::AuxiliaryVerb {
-        let mut marker = end;
-        if matches!(end.surface.as_str(), "た" | "ん") {
-            if let Some(prev) = i
-                .checked_sub(1)
-                .map(|prev| tokens[prev])
-                .filter(|prev| adjacent(prev, end))
-            {
-                marker = prev;
-            }
+    let previous = i
+        .checked_sub(1)
+        .map(|prev| tokens[prev])
+        .filter(|prev| adjacent(prev, end));
+    // ADR 0008: `ませ` + `ぬ`/`ず` is polite whether `ませ` was read as `ます` or `ませる`.
+    if end.pos == PosCategory::AuxiliaryVerb && matches!(end.surface.as_str(), "ぬ" | "ず") {
+        if let Some(mase) = previous.filter(|prev| prev.surface == "ませ") {
+            return Some((
+                Style::Polite,
+                ByteRange::new(mase.projected_range.start, end.projected_range.end),
+            ));
         }
+    }
+    // ADR 0008: SudachiDict may read the `います` of `ています` as the literary verb 坐す.
+    if end.pos == PosCategory::Verb && end.surface == "います" {
+        return Some((Style::Polite, end.projected_range));
+    }
+    if end.pos == PosCategory::AuxiliaryVerb {
+        let marker = previous
+            .filter(|_| matches!(end.surface.as_str(), "た" | "ん"))
+            .unwrap_or(end);
         if matches!(marker.lemma.as_str(), "です" | "ます")
             && matches!(
                 end.surface.as_str(),
@@ -707,4 +783,102 @@ fn okurigana<'a>(
             None
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+
+    /// Contiguous morphemes as SudachiDict analyzes them: (surface, lemma, pos, form).
+    fn morphemes(parts: &[(&str, &str, PosCategory, &str)]) -> Vec<Token> {
+        parts
+            .iter()
+            .scan(0u32, |offset, &(surface, lemma, pos, form)| {
+                let start = *offset;
+                *offset += surface.len() as u32;
+                let range = ByteRange::new(start, *offset);
+                Some(Token {
+                    id: 0,
+                    sentence_id: 0,
+                    source_range: range,
+                    projected_range: range,
+                    surface: surface.into(),
+                    lemma: lemma.into(),
+                    pos,
+                    pos_detail: String::new(),
+                    conj_form: form.into(),
+                    score_milli: 0,
+                    hard_boundary: false,
+                    placeholder_id: None,
+                    norm: None,
+                    reading: None,
+                })
+            })
+            .collect()
+    }
+
+    fn classified(parts: &[(&str, &str, PosCategory, &str)]) -> Option<(&'static str, String)> {
+        let owned = morphemes(parts);
+        let tokens: Vec<&Token> = owned.iter().collect();
+        let text: String = parts.iter().map(|part| part.0).collect();
+        let (i, end) = ending_token(&tokens)?;
+        classify_ending(&tokens, i, end).map(|(style, range)| {
+            (
+                style.as_str(),
+                text[range.start as usize..range.end as usize].to_string(),
+            )
+        })
+    }
+
+    #[test]
+    fn adr0008_i0_classifies_polite_negatives_and_imasu_verbs() {
+        use PosCategory::{AuxiliaryVerb as Aux, Particle, Symbol, Verb};
+        let shiri = ("知り", "知る", Verb, "連用形-一般");
+        let stop = ("。", "。", Symbol, "*");
+        let masu = ("ませ", "ます", Aux, "未然形-一般");
+        let maseru = ("ませ", "ませる", Verb, "連用形-一般");
+        let nu = ("ぬ", "ぬ", Aux, "終止形-一般");
+        let zu = ("ず", "ず", Aux, "終止形-一般");
+        for (parts, ending) in [
+            (vec![shiri, masu, nu, stop], "ませぬ"),
+            (vec![shiri, maseru, nu, stop], "ませぬ"),
+            (vec![shiri, masu, zu, stop], "ませず"),
+            (vec![shiri, maseru, zu, stop], "ませず"),
+            (
+                vec![
+                    ("違っ", "違う", Verb, "連用形-促音便"),
+                    ("て", "て", Particle, "*"),
+                    ("います", "います", Verb, "終止形-一般"),
+                    stop,
+                ],
+                "います",
+            ),
+        ] {
+            assert_eq!(
+                classified(&parts),
+                Some(("polite", ending.to_string())),
+                "{parts:?}"
+            );
+        }
+        for (parts, ending) in [
+            (vec![("知ら", "知る", Verb, "未然形-一般"), nu, stop], "ぬ"),
+            (
+                vec![
+                    ("目", "目", PosCategory::NounGeneral, "*"),
+                    ("を", "を", Particle, "*"),
+                    ("覚ます", "覚ます", Verb, "終止形-一般"),
+                    stop,
+                ],
+                "覚ます",
+            ),
+        ] {
+            assert_eq!(
+                classified(&parts),
+                Some(("plain", ending.to_string())),
+                "{parts:?}"
+            );
+        }
+    }
 }
