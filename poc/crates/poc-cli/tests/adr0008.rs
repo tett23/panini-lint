@@ -95,7 +95,11 @@ fn adr0008_i3_reads_window_and_rejects_other_values() {
         assert_eq!(hits(&output, "P06009"), 1, "{value}: {output}");
         assert!(output.contains("window"), "{value}: {output}");
     }
-    // A fixed mode ignores `window`, even when it is written.
+    // A fixed mode does not use `window`, but still rejects an invalid one.
+    project.style_mix("mode = \"plain\"\nwindow = 1\n");
+    let output = project.lint(SHORT, &["--json"]);
+    assert_eq!(hits(&output, "P06009"), 1, "{output}");
+    // A fixed mode ignores a valid `window`.
     project.style_mix("mode = \"plain\"\nwindow = 5\n");
     let output = project.lint(SHORT, &["--json"]);
     assert_eq!(hits(&output, "P06009"), 0, "{output}");
@@ -164,4 +168,13 @@ fn adr0008_i5_traces_neighbors_and_the_window() {
         .find(|d| d["evidence"].get("plain").is_some())
         .unwrap();
     assert_eq!(group["outcome"], "polite");
+    project.style_mix("mode = \"plain\"\n");
+    let records = project.trace("続きだ。説明です。\n");
+    let group = style_mix(&records)
+        .into_iter()
+        .find(|d| d["evidence"].get("plain").is_some())
+        .unwrap();
+    assert_eq!(group["outcome"], "plain");
+    assert_eq!(group["evidence"]["mode"], "plain");
+    assert!(group["evidence"].get("window").is_none(), "{group}");
 }

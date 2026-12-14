@@ -862,6 +862,20 @@ mod tests {
                 "{parts:?}"
             );
         }
+        // `ませ` that does not touch `ぬ` leaves it plain.
+        let mut apart = morphemes(&[shiri, masu, nu, stop]);
+        for token in &mut apart[2..] {
+            token.projected_range = ByteRange::new(
+                token.projected_range.start + 1,
+                token.projected_range.end + 1,
+            );
+        }
+        let tokens: Vec<&Token> = apart.iter().collect();
+        let (i, end) = ending_token(&tokens).unwrap();
+        assert!(matches!(
+            classify_ending(&tokens, i, end),
+            Some((Style::Plain, range)) if range == end.projected_range
+        ));
         for (parts, ending) in [
             (vec![("知ら", "知る", Verb, "未然形-一般"), nu, stop], "ぬ"),
             (
