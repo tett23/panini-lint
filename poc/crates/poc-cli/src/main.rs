@@ -1293,16 +1293,16 @@ mod tests {
         assert!(init[0].contains("inlayHintProvider"));
 
         let open_msgs = state.handle_message(
-            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.md\",\"text\":\"私は窓を見る。\"}}}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.md\",\"text\":\"私は本を確認することができる。\"}}}",
         );
         assert!(open_msgs[0].contains("publishDiagnostics"));
         assert!(open_msgs[0].contains("\"code\":\"P02004\""));
-        assert!(open_msgs[0].contains(&format!("\"severity\":{}", Severity::Warning.lsp_code())));
+        assert!(open_msgs[0].contains(&format!("\"severity\":{}", Severity::Notice.lsp_code())));
 
         let actions = state.handle_message(
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.md\"}}}",
         );
-        assert!(actions[0].contains("ウィンドウ"));
+        assert!(actions[0].contains("\"newText\":\"できる\""));
 
         state.cfg.default_lang = LangCode::Jbo;
         let _ = state.handle_message(
@@ -1536,7 +1536,7 @@ rules:
 
         let ja_res = analyze_document_with_lazy_dict(
             "ja.md",
-            "私は窓を見る。\n",
+            "私は本を確認することができる。\n",
             InputFormat::Markdown,
             &|| lazy.get(),
             &model,

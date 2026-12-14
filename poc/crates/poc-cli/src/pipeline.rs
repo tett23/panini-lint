@@ -673,7 +673,7 @@ where
         }
     }
     if let Some(prh) = &cfg.prh_engine {
-        // Explicit `prh.yml` (`--rules`) supersedes built-in placeholder `P02004` demo rules.
+        // Explicit `prh.yml` (`--rules`) supersedes the built-in `P02004` rules.
         for candidate in &mut vm_diags {
             if candidate.superseded_by.is_none() && candidate.diagnostic.code.as_str() == "P02004" {
                 candidate.superseded_by = Some("prh");

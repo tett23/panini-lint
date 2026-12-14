@@ -2619,24 +2619,14 @@ pub fn build_default_japanese_vm(suppress_dialogue_normative: bool) -> UnifiedMa
         skip_in_vertical: false,
     };
 
-    let prh_rules = vec![
-        PrhRule {
-            code: DiagnosticCode::builtin("P02004").unwrap(),
-            severity: Severity::Warning,
-            pattern: "窓".to_string(),
-            expected: "ウィンドウ".to_string(),
-            scope: prose_only,
-            message: "「窓」を「ウィンドウ」へ統一してください (`prh` 見本規則)".to_string(),
-        },
-        PrhRule {
-            code: DiagnosticCode::builtin("P02004").unwrap(),
-            severity: Severity::Notice,
-            pattern: "することができる".to_string(),
-            expected: "できる".to_string(),
-            scope: prose_only,
-            message: "冗長表現「することができる」が検出されました".to_string(),
-        },
-    ];
+    let prh_rules = vec![PrhRule {
+        code: DiagnosticCode::builtin("P02004").unwrap(),
+        severity: Severity::Notice,
+        pattern: "することができる".to_string(),
+        expected: "できる".to_string(),
+        scope: prose_only,
+        message: "冗長表現「することができる」が検出されました".to_string(),
+    }];
 
     let token_rules = vec![
         // Genuine consecutive double-particle errors (`が が` / `を を` / `が を` / `に を` etc.)
