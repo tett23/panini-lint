@@ -1,6 +1,6 @@
 //! Optional checks applied to the shared Japanese document IR.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -59,6 +59,8 @@ pub struct Settings {
     pub style_mode: StyleMode,
     /// How many classified endings on each side `consistent` compares (ADR 0008).
     pub style_window: usize,
+    /// Leave out the endings of narration lines opened by 「――」 (ADR 0009).
+    pub style_dash_speech: bool,
     pub accept_official_variants: bool,
 }
 
@@ -71,6 +73,7 @@ impl Default for Settings {
             okurigana: Rule::default(),
             style_mode: StyleMode::Consistent,
             style_window: 3,
+            style_dash_speech: false,
             accept_official_variants: true,
         }
     }
@@ -168,6 +171,16 @@ fn bracket_scopes(ir: &DocumentIr, span: &StructuralSpan) -> Vec<(ByteRange, Spa
     nested
 }
 
+/// ADR 0009: a narration span that opens its line (after any spaces) with 「――」. A span
+/// that starts where another span ends follows it on the same line, such as after 「」.
+fn dash_speech(ir: &DocumentIr, span: &StructuralSpan, span_ends: &BTreeSet<u32>) -> bool {
+    span.kind == SpanKind::Paragraph
+        && !span_ends.contains(&span.source_range.start)
+        && projected_text(ir, span.projected_range)
+            .trim_start_matches([' ', '\u{3000}'])
+            .starts_with("――")
+}
+
 fn scope_at(
     span: &StructuralSpan,
     nested: &[(ByteRange, SpanKind)],
@@ -203,6 +216,16 @@ pub fn check_traced<S: TraceSink>(
     let mut diagnostics = Vec::new();
     let mut ending_groups: BTreeMap<StyleGroup, Vec<Ending>> = BTreeMap::new();
     let mut unclassified: BTreeMap<StyleGroup, Vec<(ByteRange, u32)>> = BTreeMap::new();
+    let mut dashed: BTreeMap<StyleGroup, Vec<(ByteRange, u32)>> = BTreeMap::new();
+    let span_ends: BTreeSet<u32> = if settings.style_dash_speech {
+        ir.spans
+            .iter()
+            .filter(|s| s.source_range.start < s.source_range.end)
+            .map(|s| s.source_range.end)
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
     let mut tokens_by_sentence: BTreeMap<u32, Vec<&Token>> = BTreeMap::new();
     for token in &ir.tokens {
         tokens_by_sentence
@@ -218,6 +241,7 @@ pub fn check_traced<S: TraceSink>(
         .collect();
     let mut span_id = None;
     let mut nested = Vec::new();
+    let mut in_dash_speech = false;
 
     for sentence in &ir.sentences {
         let Some(span) = ir.spans.get(sentence.span_id as usize) else {
@@ -236,6 +260,7 @@ pub fn check_traced<S: TraceSink>(
         };
         if span_id != Some(span.id) {
             nested = bracket_scopes(ir, span);
+            in_dash_speech = settings.style_dash_speech && dash_speech(ir, span, &span_ends);
             span_id = Some(span.id);
         }
         let scope = |range| scope_at(span, &nested, range);
@@ -348,6 +373,9 @@ pub fn check_traced<S: TraceSink>(
                     StyleGroup::Structure(span.id, start)
                 };
                 match classified {
+                    _ if in_dash_speech && kind == SpanKind::Paragraph => {
+                        dashed.entry(group).or_default().push((range, sentence.id))
+                    }
                     Some((style, _)) => ending_groups.entry(group).or_default().push(Ending {
                         range,
                         style,
@@ -437,6 +465,11 @@ pub fn check_traced<S: TraceSink>(
                 ending_decision(range, sentence_id, "unclassified", Some(group_index), None)
             });
         }
+        for &(range, sentence_id) in dashed.remove(group).iter().flatten() {
+            sink.decision(|| {
+                ending_decision(range, sentence_id, "dash-speech", Some(group_index), None)
+            });
+        }
         sink.decision(|| {
             let plain = endings
                 .iter()
@@ -482,6 +515,9 @@ pub fn check_traced<S: TraceSink>(
     }
     for (range, sentence_id) in unclassified.into_values().flatten() {
         sink.decision(|| ending_decision(range, sentence_id, "unclassified", None, None));
+    }
+    for (range, sentence_id) in dashed.into_values().flatten() {
+        sink.decision(|| ending_decision(range, sentence_id, "dash-speech", None, None));
     }
     diagnostics
 }

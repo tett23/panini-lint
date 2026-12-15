@@ -203,6 +203,14 @@ bin/panini-wikipedia-input history changes.json reviewed.ndjson revisions.json >
 `plain` と `polite` では `window` を使わないが、2 以上の整数を書いても誤りにしない。
 `window` のほかの値は、どの `mode` でも `P06009` になる。
 
+`[plugins.ja-usage.style-mix]` の `dash-speech` (真偽値、既定は `false`) を `true` にすると、「――」の発話の範囲の文末を組に入れない ([ADR 0009](adr/0009-exclude-dash-speech-from-style-mix.md))。
+「――」の発話の範囲は、行の頭から始まる地の文の構造範囲のうち、記法を除いた本文 (構造範囲の `projected` の文字列) の頭の全角と半角の空白を除いた二文字が「――」(U+2015 U+2015) のものである。
+閉じ括弧の後ろなど、行の途中から始まる地の文の範囲は、頭が「――」でも当たらない。
+「―」一つ、ダッシュ (U+2014)、罫線 (U+2500) で始まる行も当たらない。
+組に入れない文末は、`mode` によらず、判定の数にも近くの文末にも入らず、診断も出さない。
+構造範囲の種類は変えないので、`ja-usage` のほかの規則と `ja-usage` の外の診断は、この設定で変わらない。
+`dash-speech` に真偽値でない値を書くと `P06009` になる。
+
 送り仮名の `accept-official-variants` は既定で `true` とし、告示の許容形も候補に含める場合は `false` にする。
 
 設定は文書のディレクトリから親へ探し、CLI の `--config` による指定を優先する。
@@ -257,7 +265,7 @@ panini lint <FILE...> [既存のオプション] [--trace | --trace=<FILE>]
 | --- | --- |
 | `ja-usage/ra-nuki`、`ja-usage/sa-ire` | `match` |
 | `ja-usage/okurigana` | `match`、`allowed-variant` (告示の許容形か `allow` に当たった形) |
-| `ja-usage/style-mix` | 文末ごとに `plain`、`polite`、`unclassified`。組ごとに、`mode` が `consistent` なら `neighbors`、`plain` と `polite` なら指定した文体 |
+| `ja-usage/style-mix` | 文末ごとに `plain`、`polite`、`unclassified`、`dash-speech`。組ごとに、`mode` が `consistent` なら `neighbors`、`plain` と `polite` なら指定した文体 |
 | `typo` | `warn`、`below-keep-margin`、`below-runner-up-margin` |
 | `P02006` | `match`、`known` |
 | `P03001` | `match`、`agree`、`archaic` |
@@ -266,6 +274,8 @@ panini lint <FILE...> [既存のオプション] [--trace | --trace=<FILE>]
 `ja-usage/style-mix` の文末ごとの行は、`evidence` に `predicate_range` と組の番号 `group` を持つ。
 `mode` が `consistent` のとき、分類できた文末の行は、近くの文末の数 `neighbors` と、そのうち別の文体の数 `opposite` も持つ ([ADR 0008](adr/0008-judge-style-mix-by-neighboring-endings.md))。
 分類できた文末が無い組の文末では、`group` は `null` である。
+`dash-speech = true` で組に入れなかった文末の行は、分類できたかによらず `outcome` が `dash-speech` で、`group` は同じ見出しの区間に分類できた文末の組があればその番号、無ければ `null` である ([ADR 0009](adr/0009-exclude-dash-speech-from-style-mix.md))。
+組に入れなかった文末は、組の番号を増やさない。
 組ごとの行は、`evidence` に `group`、常体と敬体の文末の数 `plain` と `polite`、`mode` を持ち、`mode` が `consistent` のときは `window` も持つ。
 
 `typo` は、第 1 位の候補が原文の維持 (`keep`) を上回った位置をすべて記録する。
