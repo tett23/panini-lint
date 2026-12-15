@@ -1,4 +1,5 @@
 //! ADR 0008: the `window` setting (I3) and the style-mix trace (I5).
+//! ADR 0010: a fixed mode accepts `window = 2` and rejects `window = 1` (I3).
 
 use std::fs;
 use std::path::PathBuf;
@@ -96,11 +97,21 @@ fn adr0008_i3_reads_window_and_rejects_other_values() {
         assert!(output.contains("window"), "{value}: {output}");
     }
     // A fixed mode does not use `window`, but still rejects an invalid one.
+    // Also ADR 0010 I3: `mode = "plain"` rejects `window = 1`.
     project.style_mix("mode = \"plain\"\nwindow = 1\n");
     let output = project.lint(SHORT, &["--json"]);
     assert_eq!(hits(&output, "P06009"), 1, "{output}");
     // A fixed mode ignores a valid `window`.
     project.style_mix("mode = \"plain\"\nwindow = 5\n");
+    let output = project.lint(SHORT, &["--json"]);
+    assert_eq!(hits(&output, "P06009"), 0, "{output}");
+    assert_eq!(hits(&output, "ja-usage/style-mix"), 1, "{output}");
+}
+
+#[test]
+fn adr0010_i3_plain_mode_accepts_window_two() {
+    let project = Project::new();
+    project.style_mix("mode = \"plain\"\nwindow = 2\n");
     let output = project.lint(SHORT, &["--json"]);
     assert_eq!(hits(&output, "P06009"), 0, "{output}");
     assert_eq!(hits(&output, "ja-usage/style-mix"), 1, "{output}");

@@ -1245,6 +1245,7 @@ mod tests {
 
     /// Regression: placing a branching node that found no free slot doubled the arrays, so
     /// small dictionaries with many branching nodes never finished building.
+    /// Also ADR 0010 I4: `dict-build` finishes on a small CSV with many branching nodes.
     #[test]
     fn compiles_small_csv_with_many_branching_nodes() {
         let kana: Vec<char> = "あいうえおかきくけこさしすせそたちつてとなにぬねの"
