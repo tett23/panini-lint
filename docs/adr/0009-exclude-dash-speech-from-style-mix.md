@@ -1,6 +1,6 @@
 # ADR 0009: 「――」で始まる発話の行を常体と敬体の混在の判定から外せるようにする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
