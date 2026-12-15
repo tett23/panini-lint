@@ -1,6 +1,6 @@
 # ADR 0010: [ADR 0007](0007-suppress-false-alarms-found-in-public-corpora.md) と [ADR 0008](0008-judge-style-mix-by-neighboring-endings.md) の実装で決めたことと直した不具合を記録する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0008: 常体と敬体の混在を前後の文末で判定する
 
-Status: accepted
+Status: superseded [{"part":null,"by":["docs/adr/0010-record-decisions-made-implementing-adr-0007-and-0008.md"],"kind":"supplement"}]
 
 ## 文脈
 

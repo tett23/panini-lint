@@ -1,6 +1,6 @@
 # ADR 0007: 公開コーパスで見つかった誤警告を抑える
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"受けいれ条件 A3","by":["docs/adr/0010-record-decisions-made-implementing-adr-0007-and-0008.md"]},{"part":null,"by":["docs/adr/0010-record-decisions-made-implementing-adr-0007-and-0008.md"],"kind":"supplement"}]
 
 ## 文脈
 
