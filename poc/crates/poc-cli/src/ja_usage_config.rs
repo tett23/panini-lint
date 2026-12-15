@@ -138,6 +138,9 @@ fn parse_rule(
                     .filter(|window| *window >= 2)
                     .ok_or_else(|| invalid(&path, "2 以上の整数を指定"))?;
             }
+            "dash-speech" if name == STYLE_MIX => {
+                settings.style_dash_speech = boolean(value, &path)?;
+            }
             "accept-official-variants" if name == OKURIGANA => {
                 settings.accept_official_variants = boolean(value, &path)?;
             }

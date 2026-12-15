@@ -212,6 +212,7 @@ fn adr0007_i7_every_unclosed_bracket_in_a_line_is_classified() {
     );
 }
 
+/// Also ADR 0010 I2: a `:::` line outside a Golem fence does not stop the lookahead.
 #[test]
 fn adr0007_i7_only_a_fence_closing_line_stops_the_lookahead() {
     let gm = |src: &str| parse_document("draft.gm", src, InputFormat::GolemGm, LangCode::Ja, "m");
