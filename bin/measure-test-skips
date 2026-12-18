@@ -1,0 +1,62 @@
+#!/bin/sh
+# Print the total number of ignored and filtered out tests in poc/Cargo.toml.
+set -eu
+
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+parse_stream() {
+    LC_ALL=C awk '
+        /^test result:/ {
+            sub(/\r$/, "", $0)
+            count++
+            n = split($0, parts, ";")
+            found_ignored = 0
+            found_filtered = 0
+            for (i = 1; i <= n; i++) {
+                if (match(parts[i], /[0-9]+[ \t]+ignored[ \t]*$/)) {
+                    s = substr(parts[i], RSTART, RLENGTH)
+                    sub(/[ \t]+ignored[ \t]*$/, "", s)
+                    total += s + 0
+                    found_ignored = 1
+                }
+                if (match(parts[i], /[0-9]+[ \t]+filtered out[ \t]*$/)) {
+                    s = substr(parts[i], RSTART, RLENGTH)
+                    sub(/[ \t]+filtered out[ \t]*$/, "", s)
+                    total += s + 0
+                    found_filtered = 1
+                }
+            }
+            if (!found_ignored || !found_filtered) {
+                print "measure-test-skips: malformed test result line: " $0 > "/dev/stderr"
+                bad = 1
+                exit 1
+            }
+        }
+        END {
+            if (bad) exit 1
+            if (count == 0) {
+                print "measure-test-skips: no test result lines found" > "/dev/stderr"
+                exit 1
+            }
+            printf "%d\n", total
+        }
+    '
+}
+
+if [ "$#" -eq 1 ] && [ "$1" = "--parse-stdin" ]; then
+    parse_stream
+    exit $?
+elif [ "$#" -ne 0 ]; then
+    printf '%s\n' 'Usage: bin/measure-test-skips [--parse-stdin]' >&2
+    exit 1
+fi
+
+tmp=$(mktemp "${TMPDIR:-/tmp}/measure-test-skips.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+if ! "${PANINI_CARGO:-cargo}" test --workspace --locked --manifest-path "$repo/poc/Cargo.toml" > "$tmp"; then
+    cat "$tmp" >&2
+    exit 1
+fi
+
+parse_stream < "$tmp"

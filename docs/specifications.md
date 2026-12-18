@@ -34,7 +34,8 @@ CI の `adr` ジョブでは adr-guard v0.14.0 を使う（[ADR 0001](adr/0001-u
 ## 時間予算
 
 CI の実行時間は300秒、基準の日本語原稿1件に対する lint の中央値は16ミリ秒を上限とする。
-対象となる入力と計測手順は [ADR 0005](adr/0005-set-ci-and-lint-budgets.md) と[時間予算](budgets.md)で定める。
+スキップされたテスト（`ignored` と `filtered out` の合計）の上限は0件とする。
+対象となる入力と計測手順は [ADR 0005](adr/0005-set-ci-and-lint-budgets.md)、[ADR 0011](adr/0011-zero-skipped-tests-budget.md)、および[時間予算](budgets.md)で定める。
 
 ## 誤字候補のオフラインモデル
 
