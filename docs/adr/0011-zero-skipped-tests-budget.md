@@ -1,6 +1,6 @@
 # ADR 0011: テストのスキップを0件にする予算を設ける
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 
