@@ -54,10 +54,27 @@ jobs:
         shell: bash
         run: |
           if ! rustup run 1.100.0 cargo --version >/dev/null 2>&1; then
-            rustup toolchain install 1.100.0 --profile minimal
+            rustup toolchain install 1.100.0 --profile minimal --target wasm32-wasip1
+          else
+            rustup target add wasm32-wasip1 --toolchain 1.100.0
           fi
-          cargo +1.100.0 build --locked --release --manifest-path poc/Cargo.toml \
+          rustup default 1.100.0
+          cargo build --locked --release --manifest-path poc/Cargo.toml \
             --package poc-cli --bin panini --target-dir poc/target
+      - name: Install wasmtime for WASI tests
+        if: steps.classify.outputs.docs_only != 'true'
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-x86_64-linux.tar.xz"
+          dest="$RUNNER_TEMP/wasmtime"
+          curl -fsSL -o "$archive" \
+            https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz
+          printf '%s  %s\n' \
+            '685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5' \
+            "$archive" | sha256sum -c -
+          mkdir -p "$dest"
+          tar -xJf "$archive" -C "$dest" --strip-components=1
+          printf '%s\n' "$dest" >> "$GITHUB_PATH"
       - name: Measure and check budgets
         if: steps.classify.outputs.docs_only != 'true'
         shell: bash

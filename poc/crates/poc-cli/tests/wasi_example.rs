@@ -4,7 +4,6 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
-#[ignore = "requires the Rust wasm32-wasip1 target and wasmtime"]
 fn adr0003_a3_readme_wasi_example_emits_one_namespaced_diagnostic() {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
