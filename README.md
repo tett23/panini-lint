@@ -88,6 +88,16 @@ cargo run --manifest-path poc/Cargo.toml -p poc-cli --bin panini -- \
 cargo run --manifest-path poc/Cargo.toml -p poc-cli -- lint --lang en --trace article.md | jq -c 'select(.kind == "candidate")'
 ```
 
+## ヘルプと AI 向け仕様出力
+
+引数なしで `panini` を起動するか `panini help` を実行すると、サブコマンド一覧と `AI Help:` 案内を標準出力へ出す。
+AI エージェントやスクリプトからサブコマンドの引数・オプション仕様を取得するには `--ai` を付けて JSON で出力する。詳細は[仕様の「CLI のヘルプ出力」](docs/specifications.md#cli-のヘルプ出力)を参照。
+
+```sh
+cargo run --manifest-path poc/Cargo.toml -p poc-cli -- help
+cargo run --manifest-path poc/Cargo.toml -p poc-cli -- help lint --ai
+```
+
 ## 開発
 
 クローン後、gitのhookを有効化する。
