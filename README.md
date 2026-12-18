@@ -98,7 +98,7 @@ git config core.hooksPath .githooks
 
 pre-commit hook は [adr-guard](https://github.com/tett23/adr-guard) で、コミット済みのADRが書きかえられていないかを検査する。
 adr-guard の入れ方は、adr-guard の README を参照。
-CI でも adr-guard v0.14.0 で同じ検査を行う。
+CI でも adr-guard v0.18.0 で同じ検査を行う。
 
 CI の実行時間と lint の計測方法は[時間予算](docs/budgets.md)を参照。
 
