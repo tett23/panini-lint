@@ -1,0 +1,42 @@
+#!/bin/sh
+# Print the median wall time in milliseconds for the fixed lint input.
+set -eu
+
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+binary=${PANINI_LINT_BIN:-"$repo/poc/target/release/panini"}
+manuscript=$repo/poc/examples/lint-budget-ja.md
+
+exec perl - "$binary" "$manuscript" <<'PERL'
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Basename qw(dirname);
+use File::Spec;
+use Time::HiRes qw(CLOCK_MONOTONIC clock_gettime);
+
+my ($binary, $manuscript) = @ARGV;
+$binary = abs_path($binary);
+die "lint executable is missing or not executable\n" unless defined $binary && -f $binary && -x $binary;
+my $dictionary = File::Spec->catfile(dirname($binary), "..", "share", "panini", "sudachi_small.panini.dict");
+die "lint measurement requires an executable without an adjacent dictionary: $dictionary\n"
+    if -e $dictionary;
+delete @ENV{qw(HOME PANINI_DICT)};
+
+open my $result, ">&", \*STDOUT or die "cannot save standard output: $!\n";
+open STDOUT, ">", File::Spec->devnull or die "cannot redirect lint output: $!\n";
+
+sub lint {
+    system {$binary} $binary, "lint", "--lang", "ja", $manuscript;
+    die "lint failed (status $?)\n" if $? != 0;
+}
+
+lint();
+my @elapsed;
+for (1 .. 21) {
+    my $start = clock_gettime(CLOCK_MONOTONIC);
+    lint();
+    push @elapsed, (clock_gettime(CLOCK_MONOTONIC) - $start) * 1000;
+}
+my @ordered = sort { $a <=> $b } @elapsed;
+printf {$result} "%.6f\n", $ordered[10];
+PERL

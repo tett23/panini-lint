@@ -300,7 +300,7 @@ Gutenberg は、CRLF を LF に変え、`*** START OF` の行と `*** END OF` �
 
 仕様書に `--trace` の記録の形、`PANDAT04`、四つのスクリプトの使い方を書く。
 README には、`--trace` の呼び出し例を一つと、仕様書への参照を書く。
-ADR 0005 の CI のジョブで、四つのスクリプトのテストを Ubuntu の runner で動かす。
+[ADR 0005](0005-set-ci-and-lint-budgets.md) の CI のジョブで、四つのスクリプトのテストを Ubuntu の runner で動かす。
 BSD 版のコマンドでの動作は、macOS で手で確かめる。
 
 ## 実装しないこと
@@ -488,7 +488,7 @@ bin/panini-corpus-profile docs/research/corpus/aozora.tsv .corpus/measure-aozora
 - `A3`: 計測の記録が、診断コードごとの 1 万字あたりの件数と、`sample.tsv` の診断の分類と適合率を持つ。
 - `A4`: 計測の記録が、日本語の著者ごとに、`profile/variants.tsv` の種類ごとの件数と、`profile/examples.tsv` から選んだ例を持つ。
 - `A5`: 計測の後、`git status --short` が取得した本文と計測の結果を示さない。
-- `A6`: `--trace` を付けない `panini lint` が、ADR 0005 の lint の予算を満たす。
+- `A6`: `--trace` を付けない `panini lint` が、[ADR 0005](0005-set-ci-and-lint-budgets.md) の lint の予算を満たす。
 
 ## テスト設計
 
@@ -507,7 +507,7 @@ bin/panini-corpus-profile docs/research/corpus/aozora.tsv .corpus/measure-aozora
 `A2` は、実際に取得と計測を行った日付とコミットを計測の記録に書く。
 `A3` と `A4` は、計測の記録にその表と例があることを見る。
 `A5` は、計測の後に `git status --short` が取得物を示さないことを見る。
-`A6` は、ADR 0005 の予算の計測で確かめる。
+`A6` は、[ADR 0005](0005-set-ci-and-lint-budgets.md) の予算の計測で確かめる。
 
 ## トレードオフ
 

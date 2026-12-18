@@ -23,7 +23,7 @@ v1.0.0 に向けた叩き台は[仮ロードマップ](research/provisional-road
 
 - **判定の過程の記録と公開コーパスの計測**：[ADR 0006](adr/0006-trace-lint-decisions-and-measure-public-corpora.md) の受けいれ条件のうち、二つが残っている。
   - A3 の標本の分類は Claude が付けた一次の分類で、メンテナーの確認が残っている ([計測の記録](research/public-corpus-measurement-2026-12-14.md))。
-  - A6 (`--trace` を付けない `panini lint` が lint の予算を満たすこと) は、予算を決める ADR 0005 が `main` に入るまで確かめられない。ADR 0005 は、まだ別のブランチにある。
+  - A6 (`--trace` を付けない `panini lint` が lint の予算を満たすこと) は、予算を決める [ADR 0005](adr/0005-set-ci-and-lint-budgets.md) が `main` に入るまで確かめられない。[ADR 0005](adr/0005-set-ci-and-lint-budgets.md) は、まだ別のブランチにある。
 - **公開コーパスで見つかった誤警告を抑えた後の分類**：[ADR 0007](adr/0007-suppress-false-alarms-found-in-public-corpora.md) の A4 の標本の分類は Claude が付けた一次の分類で、メンテナーの確認が残っている ([計測の記録](research/public-corpus-measurement-2026-12-15-adr0007.md))。
 
 ## 未決事項

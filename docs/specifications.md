@@ -31,6 +31,11 @@ CI の `adr` ジョブでは adr-guard v0.14.0 を使う（[ADR 0001](adr/0001-u
 | WebAssembly (ブラウザおよび単体組み込み) | `wasm32-unknown-unknown` | `no_std` と `alloc` のみで動作 |
 | WebAssembly (WASI) | `wasm32-wasip1`、`wasm32-wasip2` | 旧 `wasm32-unknown-wasi` 相当 |
 
+## 時間予算
+
+CI の実行時間は300秒、基準の日本語原稿1件に対する lint の中央値は16ミリ秒を上限とする。
+対象となる入力と計測手順は [ADR 0005](adr/0005-set-ci-and-lint-budgets.md) と[時間予算](budgets.md)で定める。
+
 ## 誤字候補のオフラインモデル
 
 PoC の lint は、日本語と英語の本文に対して対応する誤字モデルを明示した場合に候補を提示する。

@@ -15,21 +15,69 @@ concurrency:
 jobs:
   adr:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - name: Start CI clock
+        run: printf 'PANINI_CI_STARTED_AT=%s\n' "$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: classify
+        name: Classify changed files
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          result=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            classifier=$(mktemp)
+            trap 'rm -f "$classifier"' EXIT
+            if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] &&
+               git show "$BASE:bin/ci-docs-only" > "$classifier"; then
+              result=$(bash "$classifier" "$GITHUB_EVENT_NAME" "$BASE" "$HEAD_SHA") || result=false
+            fi
+          else
+            result=$(bin/ci-docs-only "$GITHUB_EVENT_NAME" "$BASE" "$HEAD_SHA") || result=false
+          fi
+          [[ "$result" == true ]] || result=false
+          printf 'docs_only=%s\n' "$result" >> "$GITHUB_OUTPUT"
       - uses: tett23/adr-guard@8b29a58e4469a0b7dc83ff178cf8318f1bf02f7b # v0.18.0
         with:
           base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           head: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           allow-status: true
           allow-links: true
+      - name: Build panini for lint measurement
+        if: steps.classify.outputs.docs_only != 'true'
+        shell: bash
+        run: |
+          if ! rustup run 1.100.0 cargo --version >/dev/null 2>&1; then
+            rustup toolchain install 1.100.0 --profile minimal
+          fi
+          cargo +1.100.0 build --locked --release --manifest-path poc/Cargo.toml \
+            --package poc-cli --bin panini --target-dir poc/target
+      - name: Measure and check budgets
+        if: steps.classify.outputs.docs_only != 'true'
+        shell: bash
+        env:
+          BUDGET_TOOLS_REF: 9b9e3f3e339ab69e0baf942d7d4a73359d11c3ea
+        run: |
+          unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+          scratch=$(mktemp -d "$RUNNER_TEMP/panini-budgets.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          git init --quiet "$scratch/tools"
+          git -C "$scratch/tools" fetch --quiet --no-tags --depth=1 \
+            https://github.com/tett23/dotfiles.git "$BUDGET_TOOLS_REF"
+          git -C "$scratch/tools" checkout --quiet --detach "$BUDGET_TOOLS_REF"
+          "$scratch/tools/bin/budget-check" --measure-to "$scratch/results" docs/budgets.md
+          bin/check-budget-results "$scratch/results"
 
   corpus-scripts:
     # Tests of the corpus scripts in bin/ (docs/adr/0006). Skipped when only documents changed.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,11 +86,11 @@ jobs:
       - id: changes
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
           if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE" "$HEAD" |
+          elif git diff --name-only "$BASE" "$HEAD_SHA" |
             grep -v -E '^(docs/(adr|research|audits|benchmarks)/|docs/(specifications|roadmap|glossary)\.md$|(README|CONTRIBUTING)(\.md)?$)' |
             grep -q .; then
             echo "run=true" >> "$GITHUB_OUTPUT"
