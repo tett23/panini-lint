@@ -357,3 +357,23 @@ bin/panini-corpus-measure aozora docs/research/corpus/aozora.tsv <TEXT_DIR> <RES
 比べる形態素が一つも無いとき (`PANDAT03` の辞書で計測したときなど) は、終了コード 1 で終わる。
 
 スクリプトのテストは `bin/tests/run` で動かし、ネットワークを使わない。
+
+## CLI のヘルプ出力
+
+`panini` CLI は、`panini help [<SUBCOMMAND>...] [--human | --ai]` により人間向けヘルプテキストと AI 向けの構造化 JSON ヘルプを標準出力へ切り替えて出力する ([ADR 0013](adr/0013-cli-help-human-and-ai-json.md))。
+`--human` と `--ai` はどの位置に置かれても解釈し、両方同時に指定された場合は標準エラー出力へエラーを出して終了コード `2` で終了する。
+どちらも指定しない場合は `--human` を既定とする。
+
+引数なしで `panini` を起動した場合も、人間向けのルートヘルプと末尾の `AI Help:` 案内を標準出力へ出して終了コード `0` で終了する。
+`panini help --help` および `panini help -h` は、`help` サブコマンド自身の人間向けヘルプを標準出力へ出して終了コード `0` で終了する。
+既存の `panini --help`、`panini -h`、および `panini lint --help` は後方互換のため標準エラー出力への出力を維持する。
+
+`--ai` 指定時は、`schema_version` (`"1"`)、`command`、`path`、`about`、`usage`、`args`、`options`、`subcommands`、`examples` を含む単一の JSON オブジェクトを標準出力へ出力して終了コード `0` で終了する。
+指定されたサブコマンドパスに存在しないコマンド名が含まれる場合は、`--human` と `--ai` のいずれであっても標準出力を空のままにし、標準エラー出力へエラーを出して終了コード `2` で終了する。
+
+```text
+panini
+panini help
+panini help --ai
+panini help lint --ai
+```
