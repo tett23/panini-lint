@@ -1,6 +1,6 @@
 # ADR 0001: adr-guard を v0.14.0 に更新する
 
-Status: accepted
+Status: superseded [{"part":null,"by":["docs/adr/0012-update-adr-guard-to-v0.18.0.md"]}]
 
 ## 文脈
 

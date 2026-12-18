@@ -1,6 +1,6 @@
 # ADR 0012: adr-guard を v0.18.0 に更新する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 
