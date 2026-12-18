@@ -1,6 +1,6 @@
 # ADR 0013: `panini help` コマンドによる人間向けおよび AI 向け構造化 JSON ヘルプ出力と引数なし起動時のヘルプ案内
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
