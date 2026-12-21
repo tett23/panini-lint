@@ -482,7 +482,9 @@ pub fn print_root_human_help() {
     }
     println!();
     println!("AI Help:");
-    println!("  panini help [<SUBCOMMAND>...] --ai    Output machine-readable JSON help for AI agents");
+    println!(
+        "  panini help [<SUBCOMMAND>...] --ai    Output machine-readable JSON help for AI agents"
+    );
 }
 
 fn print_help_self() {

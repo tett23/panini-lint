@@ -23,7 +23,10 @@ fn adr0013_i1_no_args_outputs_human_help_with_ai_hint() {
     assert!(stdout.contains("Usage:"), "{stdout}");
     assert!(stdout.contains("Subcommands:"), "{stdout}");
     assert!(stdout.contains("AI Help:"), "{stdout}");
-    assert!(stdout.contains("panini help [<SUBCOMMAND>...] --ai"), "{stdout}");
+    assert!(
+        stdout.contains("panini help [<SUBCOMMAND>...] --ai"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -51,7 +54,10 @@ fn adr0013_i2_help_defaults_to_human_and_rejects_conflicting_flags() {
         let output = run_panini(&["help", help_flag]);
         assert_eq!(output.status.code(), Some(0));
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(stdout.contains("panini help [<SUBCOMMAND>...] [--human | --ai]"), "{stdout}");
+        assert!(
+            stdout.contains("panini help [<SUBCOMMAND>...] [--human | --ai]"),
+            "{stdout}"
+        );
     }
 }
 
@@ -69,7 +75,9 @@ fn adr0013_i3_help_ai_outputs_valid_json_for_root_and_subcommands() {
     assert!(root_json["args"].is_array());
     assert!(root_json["options"].is_array());
     assert!(root_json["examples"].is_array());
-    let subcommands = root_json["subcommands"].as_array().expect("subcommands array");
+    let subcommands = root_json["subcommands"]
+        .as_array()
+        .expect("subcommands array");
     let sub_names: Vec<&str> = subcommands
         .iter()
         .filter_map(|item| item["name"].as_str())
@@ -87,7 +95,10 @@ fn adr0013_i3_help_ai_outputs_valid_json_for_root_and_subcommands() {
         "lsp",
         "help",
     ] {
-        assert!(sub_names.contains(&expected), "missing subcommand {expected}: {sub_names:?}");
+        assert!(
+            sub_names.contains(&expected),
+            "missing subcommand {expected}: {sub_names:?}"
+        );
     }
 
     let lint_out = run_panini(&["help", "lint", "--ai"]);
@@ -110,7 +121,10 @@ fn adr0013_i3_help_ai_outputs_valid_json_for_root_and_subcommands() {
         serde_json::from_slice(&explain_out.stdout).expect("valid JSON for explain");
     assert_eq!(explain_json["schema_version"], "1");
     assert_eq!(explain_json["command"], "explain");
-    assert_eq!(explain_json["path"], serde_json::json!(["panini", "explain"]));
+    assert_eq!(
+        explain_json["path"],
+        serde_json::json!(["panini", "explain"])
+    );
     assert_eq!(explain_json["args"][0]["name"], "code");
     assert_eq!(explain_json["args"][0]["required"], true);
     assert!(!explain_json["examples"].as_array().unwrap().is_empty());
@@ -125,7 +139,10 @@ fn adr0013_i4_help_unknown_subcommand_fails_with_nonzero_exit() {
     ] {
         let output = run_panini(args);
         assert_ne!(output.status.code(), Some(0), "args: {args:?}");
-        assert!(output.stdout.is_empty(), "expected empty stdout for {args:?}");
+        assert!(
+            output.stdout.is_empty(),
+            "expected empty stdout for {args:?}"
+        );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!stderr.is_empty(), "expected non-empty stderr for {args:?}");
     }
