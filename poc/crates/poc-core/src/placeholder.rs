@@ -110,11 +110,11 @@ impl TextProjection {
                     seg.proj_start < pt && pt <= seg.proj_end
                 }
             };
-            for seg in candidates
-                .iter()
-                .filter(|s| matches_strict(s))
-                .chain(candidates.iter().filter(|s| s.proj_start <= pt && pt <= s.proj_end))
-            {
+            for seg in candidates.iter().filter(|s| matches_strict(s)).chain(
+                candidates
+                    .iter()
+                    .filter(|s| s.proj_start <= pt && pt <= s.proj_end),
+            ) {
                 let off = pt - seg.proj_start;
                 let mapped = if seg.placeholder_id.is_some() {
                     if (!is_end && pt == seg.proj_start) || (is_end && pt != seg.proj_end) {
@@ -136,18 +136,32 @@ impl TextProjection {
         // Fallback scan if out-of-order segments were constructed manually in tests.
         if src_start.is_none() || src_end.is_none() {
             for seg in &self.segments {
-                if src_start.is_none() && seg.proj_start <= proj_range.start && proj_range.start <= seg.proj_end {
+                if src_start.is_none()
+                    && seg.proj_start <= proj_range.start
+                    && proj_range.start <= seg.proj_end
+                {
                     let off = proj_range.start - seg.proj_start;
                     src_start = Some(if seg.placeholder_id.is_some() {
-                        if proj_range.start == seg.proj_start { seg.src_start } else { seg.src_end }
+                        if proj_range.start == seg.proj_start {
+                            seg.src_start
+                        } else {
+                            seg.src_end
+                        }
                     } else {
                         (seg.src_start + off).min(seg.src_end)
                     });
                 }
-                if src_end.is_none() && seg.proj_start <= proj_range.end && proj_range.end <= seg.proj_end {
+                if src_end.is_none()
+                    && seg.proj_start <= proj_range.end
+                    && proj_range.end <= seg.proj_end
+                {
                     let off = proj_range.end - seg.proj_start;
                     src_end = Some(if seg.placeholder_id.is_some() {
-                        if proj_range.end == seg.proj_end { seg.src_end } else { seg.src_start }
+                        if proj_range.end == seg.proj_end {
+                            seg.src_end
+                        } else {
+                            seg.src_start
+                        }
                     } else {
                         (seg.src_start + off).min(seg.src_end)
                     });
@@ -170,9 +184,9 @@ impl TextProjection {
             .transparent_source_ranges
             .partition_point(|t| t.end <= src_range.start);
         let hi = (idx + 2).min(self.transparent_source_ranges.len());
-        self.transparent_source_ranges[idx..hi]
-            .iter()
-            .any(|t| (src_range.start < t.start && t.end <= src_range.end) || src_range.overlaps(*t))
+        self.transparent_source_ranges[idx..hi].iter().any(|t| {
+            (src_range.start < t.start && t.end <= src_range.end) || src_range.overlaps(*t)
+        })
     }
 
     pub fn placeholder_at_projected(&self, offset: u32) -> Option<&PlaceholderEntry> {

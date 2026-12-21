@@ -118,7 +118,11 @@ fn strip_yaml_comment(s: &str) -> &str {
     s
 }
 
-fn parse_block(lines: &[Line<'_>], cursor: &mut usize, min_indent: usize) -> Result<YamlValue, String> {
+fn parse_block(
+    lines: &[Line<'_>],
+    cursor: &mut usize,
+    min_indent: usize,
+) -> Result<YamlValue, String> {
     let Some(first) = lines.get(*cursor) else {
         return Ok(YamlValue::Null);
     };
@@ -134,7 +138,11 @@ fn parse_block(lines: &[Line<'_>], cursor: &mut usize, min_indent: usize) -> Res
     }
 }
 
-fn parse_seq(lines: &[Line<'_>], cursor: &mut usize, seq_indent: usize) -> Result<YamlValue, String> {
+fn parse_seq(
+    lines: &[Line<'_>],
+    cursor: &mut usize,
+    seq_indent: usize,
+) -> Result<YamlValue, String> {
     let mut items = Vec::new();
     while let Some(line) = lines.get(*cursor) {
         if line.indent < seq_indent {
@@ -175,10 +183,9 @@ fn parse_seq(lines: &[Line<'_>], cursor: &mut usize, seq_indent: usize) -> Resul
                 if lines.get(*cursor).is_some_and(|n| n.indent > item_indent) {
                     let ci = lines[*cursor].indent;
                     map.push((k_str, parse_block(lines, cursor, ci)?));
-                } else if lines
-                    .get(*cursor)
-                    .is_some_and(|n| n.indent == item_indent && (n.content == "-" || n.content.starts_with("- ")))
-                {
+                } else if lines.get(*cursor).is_some_and(|n| {
+                    n.indent == item_indent && (n.content == "-" || n.content.starts_with("- "))
+                }) {
                     map.push((k_str, parse_seq(lines, cursor, item_indent)?));
                 } else {
                     map.push((k_str, YamlValue::Null));
@@ -187,7 +194,10 @@ fn parse_seq(lines: &[Line<'_>], cursor: &mut usize, seq_indent: usize) -> Resul
                 map.push((k_str, parse_inline_value(v, line.line_no)?));
             }
 
-            if lines.get(*cursor).is_some_and(|n| n.indent >= item_indent && split_kv(n.content).is_some()) {
+            if lines
+                .get(*cursor)
+                .is_some_and(|n| n.indent >= item_indent && split_kv(n.content).is_some())
+            {
                 if let YamlValue::Map(rest_map) = parse_map(lines, cursor, item_indent)? {
                     map.extend(rest_map);
                 }
@@ -201,7 +211,11 @@ fn parse_seq(lines: &[Line<'_>], cursor: &mut usize, seq_indent: usize) -> Resul
     Ok(YamlValue::Seq(items))
 }
 
-fn parse_map(lines: &[Line<'_>], cursor: &mut usize, map_indent: usize) -> Result<YamlValue, String> {
+fn parse_map(
+    lines: &[Line<'_>],
+    cursor: &mut usize,
+    map_indent: usize,
+) -> Result<YamlValue, String> {
     let mut entries = Vec::new();
     while let Some(line) = lines.get(*cursor) {
         if line.indent < map_indent {
@@ -228,7 +242,8 @@ fn parse_map(lines: &[Line<'_>], cursor: &mut usize, map_indent: usize) -> Resul
         let val = if raw_v.is_empty() {
             if let Some(next) = lines.get(*cursor) {
                 if next.indent > map_indent
-                    || (next.indent == map_indent && (next.content.starts_with("- ") || next.content == "-"))
+                    || (next.indent == map_indent
+                        && (next.content.starts_with("- ") || next.content == "-"))
                 {
                     parse_block(lines, cursor, next.indent)?
                 } else {
@@ -310,7 +325,10 @@ fn parse_inline_value(raw: &str, line_no: usize) -> Result<YamlValue, String> {
         if !inner.is_empty() {
             for pair in split_flow_items(inner) {
                 let Some((k, v)) = split_kv(pair) else {
-                    return Err(format!("YAML {} 行目のフローマップ `{}` が不正です", line_no, pair));
+                    return Err(format!(
+                        "YAML {} 行目のフローマップ `{}` が不正です",
+                        line_no, pair
+                    ));
                 };
                 map.push((unquote_key(k)?, parse_inline_value(v, line_no)?));
             }

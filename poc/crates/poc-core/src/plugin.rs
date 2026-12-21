@@ -74,7 +74,10 @@ pub fn build_plugin_input_stream(ir_jsonl: &str, data_tsv: Option<&str>) -> Stri
         for raw_line in data.lines() {
             let mut esc = String::new();
             crate::ir::push_json_escaped(&mut esc, raw_line);
-            out.push_str(&format!("{{\"kind\":\"plugin_data\",\"line\":\"{}\"}}\n", esc));
+            out.push_str(&format!(
+                "{{\"kind\":\"plugin_data\",\"line\":\"{}\"}}\n",
+                esc
+            ));
         }
     }
     out.push_str(ir_jsonl);
@@ -199,9 +202,10 @@ pub fn parse_plugin_bundle(plugin_name: &str, jsonl: &str) -> PluginOutputBundle
         let kind = extract_json_str(line, "kind");
         match kind.as_deref() {
             Some("describe") => {
-                if let (Some(suffix), Some(summary)) =
-                    (extract_json_str(line, "code"), extract_json_str(line, "summary"))
-                {
+                if let (Some(suffix), Some(summary)) = (
+                    extract_json_str(line, "code"),
+                    extract_json_str(line, "summary"),
+                ) {
                     bundle.descriptions.push(PluginDescribeEntry {
                         plugin: plugin_name.to_string(),
                         suffix,
@@ -210,9 +214,10 @@ pub fn parse_plugin_bundle(plugin_name: &str, jsonl: &str) -> PluginOutputBundle
                 }
             }
             Some("mirror") => {
-                if let (Some(key), Some(value)) =
-                    (extract_json_str(line, "key"), extract_json_str(line, "value"))
-                {
+                if let (Some(key), Some(value)) = (
+                    extract_json_str(line, "key"),
+                    extract_json_str(line, "value"),
+                ) {
                     bundle.mirror_metrics.push(PluginMirrorMetric {
                         plugin: plugin_name.to_string(),
                         key,

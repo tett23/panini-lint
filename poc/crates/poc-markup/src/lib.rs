@@ -317,10 +317,7 @@ impl<'a> MarkupBuilder<'a> {
                         }
                     }
                 }
-                self.push_non_prose_span(
-                    SpanKind::Frontmatter,
-                    ByteRange::new(0, fm_end as u32),
-                );
+                self.push_non_prose_span(SpanKind::Frontmatter, ByteRange::new(0, fm_end as u32));
                 cursor = fm_end;
                 if cursor < len && bytes[cursor] == b'\n' {
                     cursor += 1;
@@ -333,7 +330,10 @@ impl<'a> MarkupBuilder<'a> {
 
         while cursor < len {
             let line_start = cursor;
-            let nl = self.input[cursor..].find('\n').map(|i| cursor + i).unwrap_or(len);
+            let nl = self.input[cursor..]
+                .find('\n')
+                .map(|i| cursor + i)
+                .unwrap_or(len);
             let raw_line = &self.input[line_start..nl];
             let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
             cursor = if nl < len { nl + 1 } else { len };
@@ -368,8 +368,9 @@ impl<'a> MarkupBuilder<'a> {
 
             if trimmed.is_empty() {
                 self.in_quote_block = false;
-                while let Some(GmScopeMode::NextBlock { seen_body: true, .. }) =
-                    self.gm_scopes.last()
+                while let Some(GmScopeMode::NextBlock {
+                    seen_body: true, ..
+                }) = self.gm_scopes.last()
                 {
                     if let Some(GmScopeMode::NextBlock { prev, .. }) = self.gm_scopes.pop() {
                         self.restore_gm_scope(prev);
@@ -443,11 +444,8 @@ impl<'a> MarkupBuilder<'a> {
                         .push(ByteRange::new(line_start as u32, nl as u32));
                     continue;
                 }
-                let cells = split_table_row_cells(
-                    line,
-                    line_start,
-                    self.format == InputFormat::GolemGm,
-                );
+                let cells =
+                    split_table_row_cells(line, line_start, self.format == InputFormat::GolemGm);
                 for (i, (cell_off, cell_text)) in cells.into_iter().enumerate() {
                     if i > 0 {
                         self.projection.projected.push('\n');
@@ -542,11 +540,15 @@ impl<'a> MarkupBuilder<'a> {
         if has_fence {
             self.gm_scopes.push(GmScopeMode::Fence { prev });
         } else if self.next_nonempty_is_indented(next_cursor) {
-            self.gm_scopes
-                .push(GmScopeMode::Indent { prev, seen_body: false });
+            self.gm_scopes.push(GmScopeMode::Indent {
+                prev,
+                seen_body: false,
+            });
         } else {
-            self.gm_scopes
-                .push(GmScopeMode::NextBlock { prev, seen_body: false });
+            self.gm_scopes.push(GmScopeMode::NextBlock {
+                prev,
+                seen_body: false,
+            });
         }
     }
 
@@ -595,7 +597,8 @@ impl<'a> MarkupBuilder<'a> {
             self.in_quote_block = false;
             self.active_register = None;
             self.active_exclude_from_training = false;
-            self.gm_scopes.retain(|s| matches!(s, GmScopeMode::Fence { .. }));
+            self.gm_scopes
+                .retain(|s| matches!(s, GmScopeMode::Fence { .. }));
         } else if let Some(rest) = core.strip_prefix("@style ") {
             let style_name = rest.split_whitespace().next().unwrap_or("").trim();
             if !style_name.is_empty() {
@@ -844,7 +847,11 @@ impl<'a> MarkupBuilder<'a> {
                 if let Some(end_rel) = rest[1..].find('`') {
                     let inner = &rest[1..1 + end_rel];
                     let total_len = 1 + end_rel + 1;
-                    self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                    self.flush_literal_segment(
+                        seg_literal_start_src,
+                        src_here,
+                        seg_literal_start_proj,
+                    );
                     self.push_placeholder(
                         PlaceholderKind::InlineCode,
                         inner,
@@ -866,7 +873,11 @@ impl<'a> MarkupBuilder<'a> {
                 if let Some(end_rel) = rest[1..].find('$') {
                     let inner = &rest[1..1 + end_rel];
                     let total_len = 1 + end_rel + 1;
-                    self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                    self.flush_literal_segment(
+                        seg_literal_start_src,
+                        src_here,
+                        seg_literal_start_proj,
+                    );
                     self.push_placeholder(
                         PlaceholderKind::ExprOrMath,
                         inner,
@@ -917,7 +928,11 @@ impl<'a> MarkupBuilder<'a> {
                 if let Some(end_rel) = rest[2..].find("##") {
                     let inner = &rest[2..2 + end_rel];
                     let total_len = 2 + end_rel + 2;
-                    self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                    self.flush_literal_segment(
+                        seg_literal_start_src,
+                        src_here,
+                        seg_literal_start_proj,
+                    );
                     self.push_placeholder(
                         PlaceholderKind::NumberPlaceholder,
                         inner,
@@ -939,7 +954,11 @@ impl<'a> MarkupBuilder<'a> {
                 if let Some(end_rel) = rest[2..].find("]]") {
                     let inner = &rest[2..2 + end_rel];
                     let total_len = 2 + end_rel + 2;
-                    self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                    self.flush_literal_segment(
+                        seg_literal_start_src,
+                        src_here,
+                        seg_literal_start_proj,
+                    );
                     if let Some((_target, alias)) = inner.split_once('|') {
                         let p0 = self.projection.projected.len() as u32;
                         self.projection.projected.push_str(alias);
@@ -974,7 +993,11 @@ impl<'a> MarkupBuilder<'a> {
                 if let Some(end_rel) = find_unescaped_close_bracket(rest) {
                     let inner = rest[2..end_rel].trim();
                     let total_len = end_rel + 1;
-                    self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                    self.flush_literal_segment(
+                        seg_literal_start_src,
+                        src_here,
+                        seg_literal_start_proj,
+                    );
                     self.push_placeholder(
                         PlaceholderKind::ExprOrMath,
                         inner,
@@ -1008,7 +1031,11 @@ impl<'a> MarkupBuilder<'a> {
 
                     // Markdown academic citation `[@key]`
                     if inner.starts_with('@') {
-                        self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                        self.flush_literal_segment(
+                            seg_literal_start_src,
+                            src_here,
+                            seg_literal_start_proj,
+                        );
                         self.push_placeholder(
                             PlaceholderKind::RefOrCitation,
                             inner,
@@ -1026,7 +1053,11 @@ impl<'a> MarkupBuilder<'a> {
 
                     // Markdown footnote reference `[^1]`
                     if inner.starts_with('^') {
-                        self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
+                        self.flush_literal_segment(
+                            seg_literal_start_src,
+                            src_here,
+                            seg_literal_start_proj,
+                        );
                         self.push_transparent(src_here, src_here + total_len);
                         cursor += total_len;
                         seg_literal_start_src = base_offset + cursor;
@@ -1085,7 +1116,9 @@ impl<'a> MarkupBuilder<'a> {
             // Bare URL (`https://...` or `http://...`)
             if rest.starts_with("https://") || rest.starts_with("http://") {
                 let url_len = rest
-                    .find(|c: char| c.is_whitespace() || matches!(c, '）' | ')' | '」' | '。' | '、' | ','))
+                    .find(|c: char| {
+                        c.is_whitespace() || matches!(c, '）' | ')' | '」' | '。' | '、' | ',')
+                    })
                     .unwrap_or(rest.len());
                 let inner = &rest[..url_len];
                 self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
@@ -1122,7 +1155,10 @@ impl<'a> MarkupBuilder<'a> {
             self.next_span_id += 1;
             let exclude_from_training = self.active_authorship == Authorship::Other
                 || self.active_exclude_from_training
-                || matches!(kind, SpanKind::Quote | SpanKind::CodeBlock | SpanKind::Frontmatter);
+                || matches!(
+                    kind,
+                    SpanKind::Quote | SpanKind::CodeBlock | SpanKind::Frontmatter
+                );
             self.spans.push(StructuralSpan {
                 id: span_id,
                 parent: None,
@@ -1193,13 +1229,18 @@ impl<'a> MarkupBuilder<'a> {
                     src_end: (b_start + body_trimmed.len()) as u32,
                     placeholder_id: None,
                 });
-                deferred_rubies.push((src_here + 6, src_here + 1 + head.len(), yomi.trim().to_string()));
+                deferred_rubies.push((
+                    src_here + 6,
+                    src_here + 1 + head.len(),
+                    yomi.trim().to_string(),
+                ));
                 return Some(total_len);
             }
             if cmd == "note" || cmd == "sidenote" || cmd == "endnote" {
                 self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
                 self.push_transparent(src_here, src_here + total_len);
-                let note_off = src_here + 1 + head.len() + 1 + (body.len() - body.trim_start().len());
+                let note_off =
+                    src_here + 1 + head.len() + 1 + (body.len() - body.trim_start().len());
                 deferred_notes.push((note_off, body_trimmed.to_string()));
                 return Some(total_len);
             }
@@ -1246,11 +1287,7 @@ impl<'a> MarkupBuilder<'a> {
                         cursor + total_len,
                     );
                 } else {
-                    let style_name = cmd
-                        .strip_prefix("style ")
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
+                    let style_name = cmd.strip_prefix("style ").unwrap_or("").trim().to_string();
                     let emet_match = self.find_emet_rule(&style_name).cloned();
                     let reg_name = emet_match
                         .as_ref()
@@ -1268,7 +1305,8 @@ impl<'a> MarkupBuilder<'a> {
                     let p0 = self.projection.projected.len() as u32;
                     self.projection.projected.push_str(body_trimmed);
                     let p1 = self.projection.projected.len() as u32;
-                    let b_start = src_here + 1 + head.len() + 1 + (body.len() - body.trim_start().len());
+                    let b_start =
+                        src_here + 1 + head.len() + 1 + (body.len() - body.trim_start().len());
                     self.projection.segments.push(ProjectionSegment {
                         proj_start: p0,
                         proj_end: p1,
@@ -1293,15 +1331,12 @@ impl<'a> MarkupBuilder<'a> {
                 let reg_name = rule
                     .register
                     .unwrap_or_else(|| format!("cmd:{}", rule.command_name));
-                self.flush_literal_segment(
-                    seg_literal_start_src,
-                    src_here,
-                    seg_literal_start_proj,
-                );
+                self.flush_literal_segment(seg_literal_start_src, src_here, seg_literal_start_proj);
                 let p0 = self.projection.projected.len() as u32;
                 self.projection.projected.push_str(body_trimmed);
                 let p1 = self.projection.projected.len() as u32;
-                let b_start = src_here + 1 + head.len() + 1 + (body.len() - body.trim_start().len());
+                let b_start =
+                    src_here + 1 + head.len() + 1 + (body.len() - body.trim_start().len());
                 self.projection.segments.push(ProjectionSegment {
                     proj_start: p0,
                     proj_end: p1,
@@ -1413,10 +1448,12 @@ impl<'a> MarkupBuilder<'a> {
                     .next()
                     .is_some_and(|c| matches!(c, '章' | '節' | '版' | '年' | '回' | '個' | '件')));
 
-        let followed_by_case_particle = after_str
-            .chars()
-            .next()
-            .is_some_and(|c| matches!(c, 'が' | 'を' | 'に' | 'で' | 'と' | 'は' | 'の' | 'へ' | 'も'));
+        let followed_by_case_particle = after_str.chars().next().is_some_and(|c| {
+            matches!(
+                c,
+                'が' | 'を' | 'に' | 'で' | 'と' | 'は' | 'の' | 'へ' | 'も'
+            )
+        });
 
         let en_hint = infer_en_hint(inner);
         let ko_batchim = infer_ko_batchim(kind, inner);
@@ -1631,7 +1668,14 @@ fn find_matching_gm_bracket(rest: &str) -> Option<usize> {
 fn is_non_training_register(reg: &str) -> bool {
     matches!(
         reg,
-        "quote" | "weird" | "igen" | "xenoglossia" | "kuzushi" | "fragment" | "broken" | "monologue"
+        "quote"
+            | "weird"
+            | "igen"
+            | "xenoglossia"
+            | "kuzushi"
+            | "fragment"
+            | "broken"
+            | "monologue"
     )
 }
 
@@ -1732,7 +1776,10 @@ fn detect_speaker_prefix(prefix: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    if let Some(name) = trimmed.strip_suffix(':').or_else(|| trimmed.strip_suffix('：')) {
+    if let Some(name) = trimmed
+        .strip_suffix(':')
+        .or_else(|| trimmed.strip_suffix('：'))
+    {
         let n = name.trim();
         if !n.is_empty() {
             return Some(n.to_string());
@@ -1754,7 +1801,11 @@ fn parse_lang_code(s: &str) -> Option<LangCode> {
 
 fn infer_en_hint(inner: &str) -> EnNumberHint {
     let trimmed = inner.trim();
-    if trimmed.eq_ignore_ascii_case("x") || trimmed.starts_with(|c: char| matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'A' | 'E' | 'I' | 'O' | 'U')) {
+    if trimmed.eq_ignore_ascii_case("x")
+        || trimmed.starts_with(|c: char| {
+            matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'A' | 'E' | 'I' | 'O' | 'U')
+        })
+    {
         EnNumberHint::SingularVowel
     } else if trimmed.ends_with('s') && trimmed.len() > 2 {
         EnNumberHint::Plural
@@ -1822,8 +1873,17 @@ mod tests {
     fn gm_pipe_table_and_escaped_brackets_isolate_columns() {
         let src = "| エラー | 説明 | 対処 |\n| --- | --- | --- |\n| G01021 | \\[ の後にはコマンド名か = が必要です | 本文の [code: \\[] を [code: \\\\[] と書きます |\n";
         let out = parse_document("errors.gm", src, InputFormat::GolemGm, LangCode::Ja, "m");
-        assert_eq!(out.ir.sentences.len(), 6, "expected 3 header cells + 3 row cells");
-        assert!(out.ir.projection.projected.contains("[ の後にはコマンド名か = が必要です"));
+        assert_eq!(
+            out.ir.sentences.len(),
+            6,
+            "expected 3 header cells + 3 row cells"
+        );
+        assert!(
+            out.ir
+                .projection
+                .projected
+                .contains("[ の後にはコマンド名か = が必要です")
+        );
         assert!(!out.ir.projection.projected.contains("---"));
         assert_eq!(out.ir.projection.placeholders.len(), 2);
     }
