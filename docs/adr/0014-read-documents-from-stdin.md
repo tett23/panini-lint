@@ -1,6 +1,6 @@
 # ADR 0014: 文書を標準入力から読む契約と `--stdin-filename`
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
