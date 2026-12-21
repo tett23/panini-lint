@@ -176,6 +176,23 @@ const fn req_opt(
     }
 }
 
+/// The inputs of `lint`, `viz`, `deps`, and `mirror`.
+const INPUT_FILES: ArgSpec = arg(
+    "files",
+    "FILE",
+    false,
+    true,
+    "Input files, or `-` for stdin. Reads stdin when no input is given and stdin is not a terminal",
+);
+
+const STDIN_FILENAME: OptSpec = opt(
+    Some("--stdin-filename"),
+    None,
+    Some("PATH"),
+    "Treat stdin as the file at PATH: name, format, and panini.toml lookup",
+    &[],
+);
+
 const ROOT_SPEC: CommandSpec = CommandSpec {
     name: "panini",
     about: "Multilingual prose and markup linter (PoC)",
@@ -189,15 +206,10 @@ const SUBCOMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "lint",
         about: "Lint documents and optionally apply fixes",
-        usage: "panini lint <FILE...|-> [OPTIONS]",
-        args: &[arg(
-            "files",
-            "FILE",
-            true,
-            true,
-            "Input files or `-` for stdin",
-        )],
+        usage: "panini lint [<FILE...|->] [OPTIONS]",
+        args: &[INPUT_FILES],
         options: &[
+            STDIN_FILENAME,
             opt(
                 Some("--lang"),
                 None,
@@ -410,15 +422,10 @@ const SUBCOMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "viz",
         about: "Visualize document structure and dependencies",
-        usage: "panini viz <FILE...|-> [OPTIONS]",
-        args: &[arg(
-            "files",
-            "FILE",
-            true,
-            true,
-            "Input files or `-` for stdin",
-        )],
+        usage: "panini viz [<FILE...|->] [OPTIONS]",
+        args: &[INPUT_FILES],
         options: &[
+            STDIN_FILENAME,
             opt(
                 Some("--lang"),
                 None,
@@ -517,15 +524,10 @@ const SUBCOMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "deps",
         about: "Inspect dependency graphs",
-        usage: "panini deps <FILE...|-> [OPTIONS]",
-        args: &[arg(
-            "files",
-            "FILE",
-            true,
-            true,
-            "Input files or `-` for stdin",
-        )],
+        usage: "panini deps [<FILE...|->] [OPTIONS]",
+        args: &[INPUT_FILES],
         options: &[
+            STDIN_FILENAME,
             opt(
                 Some("--format"),
                 Some("-f"),
@@ -616,9 +618,10 @@ const SUBCOMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "mirror",
         about: "Check mirror consistency",
-        usage: "panini mirror <FILE...> [OPTIONS]",
-        args: &[arg("files", "FILE", true, true, "Input files to compare")],
+        usage: "panini mirror [<FILE...|->] [OPTIONS]",
+        args: &[INPUT_FILES],
         options: &[
+            STDIN_FILENAME,
             opt(
                 Some("--dict"),
                 None,

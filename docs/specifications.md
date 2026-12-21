@@ -43,7 +43,7 @@ PoC の lint は、日本語と英語の本文に対して対応する誤字モ�
 この振る舞いは [ADR 0002](adr/0002-wikipedia-typo-models.md) で定める。
 
 ```text
-panini lint <FILE...> [--typo-model <FILE>]... [--ja-alnum-space require|forbid|ignore]
+panini lint [<FILE...|->] [--typo-model <FILE>]... [--ja-alnum-space require|forbid|ignore]
 ```
 
 `--typo-model` はローカルファイルを読み込む。
@@ -231,7 +231,7 @@ bin/panini-wikipedia-input history changes.json reviewed.ndjson revisions.json >
 記録は機械で読むためのもので、`jq` などで集計する。
 
 ```text
-panini lint <FILE...> [既存のオプション] [--trace | --trace=<FILE>]
+panini lint [<FILE...|->] [既存のオプション] [--trace | --trace=<FILE>]
 ```
 
 `--trace` は記録を標準出力に書き、ふだんの診断の表示は書かない。
@@ -357,6 +357,48 @@ bin/panini-corpus-measure aozora docs/research/corpus/aozora.tsv <TEXT_DIR> <RES
 比べる形態素が一つも無いとき (`PANDAT03` の辞書で計測したときなど) は、終了コード 1 で終わる。
 
 スクリプトのテストは `bin/tests/run` で動かし、ネットワークを使わない。
+
+## 標準入力からの入力
+
+`lint`、`viz`、`deps`、`mirror` は、検査する文書を標準入力からも読む ([ADR 0014](adr/0014-read-documents-from-stdin.md))。
+標準入力は、次のどちらかのときに読む。
+
+- 入力の引数に `-` があるとき (明示の標準入力)。
+- 入力の引数 (ファイル、`-`、`--text`) が一つも無く、標準入力が端末でないとき (暗黙の標準入力)。
+
+```sh
+cat a.md | panini lint --lang ja -
+cat a.md | panini lint --lang ja
+git show HEAD:docs/a.md | panini lint --stdin-filename docs/a.md
+pbpaste | panini deps --format json
+```
+
+暗黙の標準入力が空 (0 バイト) のときは、文書が渡されなかったとみなし、使い方を標準エラー出力へ出して終了コード `2` で終える。
+入力の引数が無く、標準入力が端末であるときも同じである。
+一方、明示の `-` で空の入力を受けたときは、空の文書として検査し、診断なしで終了コード `0` で終える。
+暗黙の標準入力が端末でなく、開いたまま何も書かれないときは、入力を待ち続ける。
+
+`--stdin-filename <PATH>` は、標準入力の文書を `PATH` にあるものとして扱い、次の三つを決める。
+`PATH` はカレントディレクトリからの相対か絶対のパスで、そのファイルが無くてもよく、`panini` は `PATH` のファイルを読まず、書かない。
+
+| 決めるもの | `--stdin-filename <PATH>` があるとき | 無いとき |
+| --- | --- | --- |
+| 診断の名前 (テキストの先頭と JSON の `path`) | `PATH` | `<stdin>` |
+| 文書の形式 | ファイルと同じく `PATH` の拡張子で決める (`.gm` は Golem、`.md` と `.markdown` は Markdown、ほかはプレーンテキスト) | Markdown |
+| `panini.toml` の探索の起点 | `PATH` の親ディレクトリ | カレントディレクトリ |
+
+次の指定は使い方の誤りとし、標準入力を読む前に標準エラー出力へ一行の理由を出し、標準出力には何も出さずに終了コード `2` で終える。
+
+| 指定 | 標準エラー出力の文面 |
+| --- | --- |
+| `-` を二つ以上書く | `` `-` (stdin) can be given only once `` |
+| 標準入力を読むときに `--in-place` (`-i`) を指定する | `--in-place cannot be used with stdin; omit -i to print the fixed text` |
+| 標準入力を読まないときに `--stdin-filename` を指定する | `` --stdin-filename needs a stdin input (`-` or a pipe) `` |
+| `--stdin-filename` の値が空 | `--stdin-filename needs a path: --stdin-filename <PATH>` |
+
+標準入力は UTF-8 として読み、UTF-8 でないときは `P01001` を標準エラー出力へ出して終了コード `1` で終える。
+ほかの終了コードの意味はファイルの入力と同じで、`error` の診断か読み込みの失敗があれば `1`、使い方の誤りは `2`、それ以外は `0` である。
+サブコマンドの無い `panini` は、標準入力が端末でなくても読まず、[ルートヘルプ](#cli-のヘルプ出力)を出す。
 
 ## CLI のヘルプ出力
 

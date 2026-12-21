@@ -78,6 +78,22 @@ cargo run --manifest-path poc/Cargo.toml -p poc-cli --bin panini -- \
   --wasi-plugin "editorial=$example_dir/first-todo.wasm"
 ```
 
+## 標準入力の文書を検査する
+
+入力のファイルを指定せずにパイプで文書を渡すと、標準入力の文書を検査する。
+
+```sh
+cat a.md | cargo run --manifest-path poc/Cargo.toml -p poc-cli --bin panini -- lint --lang ja
+```
+
+`--stdin-filename` を付けると、標準入力の文書をそのパスにあるファイルとして扱い、診断の名前、文書の形式、`panini.toml` の探索の起点をパスから決める。
+
+```sh
+git show HEAD:docs/a.md | cargo run --manifest-path poc/Cargo.toml -p poc-cli --bin panini -- lint --lang ja --stdin-filename docs/a.md
+```
+
+`-` による指定、空の入力、使い方の誤りの扱いは[仕様の「標準入力からの入力」](docs/specifications.md#標準入力からの入力)を参照。
+
 ## 判定の過程を記録する
 
 `--trace` を付けると、診断の候補、規則ごとの判定、どの候補を出してどれを除いたかを JSONL で標準出力に書く。
