@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 use poc_core::diag::Diagnostic;
-use poc_core::ir::{push_json_escaped, SpanKind};
+use poc_core::ir::{SpanKind, push_json_escaped};
 use poc_ja::{JaDictionaryStack, JaModelWeights};
 use poc_markup::InputFormat;
 
-use crate::pipeline::{analyze_document, AnalysisConfig, FullAnalysis};
+use crate::pipeline::{AnalysisConfig, FullAnalysis, analyze_document};
 
 pub struct LspState {
     pub docs: BTreeMap<String, (String, FullAnalysis)>,
@@ -41,10 +41,12 @@ impl LspState {
                 }
             }
             "textDocument/didOpen" | "textDocument/didChange" => {
-                let uri = extract_str(msg, "uri").unwrap_or_else(|| "file:///untitled.md".to_string());
+                let uri =
+                    extract_str(msg, "uri").unwrap_or_else(|| "file:///untitled.md".to_string());
                 let text = extract_str(msg, "text").unwrap_or_default();
                 let fmt = InputFormat::from_path(&uri);
-                let analysis = analyze_document(&uri, &text, fmt, &self.dict, &self.model, &self.cfg);
+                let analysis =
+                    analyze_document(&uri, &text, fmt, &self.dict, &self.model, &self.cfg);
                 let pub_notif = build_publish_diagnostics(&uri, &text, &analysis);
                 self.docs.insert(uri, (text, analysis));
                 responses.push(pub_notif);
@@ -93,7 +95,10 @@ impl LspState {
             }
             "shutdown" => {
                 if let Some(id_val) = id {
-                    responses.push(format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}", id_val));
+                    responses.push(format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}",
+                        id_val
+                    ));
                 }
             }
             _ => {}
@@ -193,7 +198,12 @@ fn build_code_actions(uri: &str, text: &str, analysis: &FullAnalysis) -> String 
 fn build_document_symbols(text: &str, analysis: &FullAnalysis) -> String {
     let mut items = Vec::new();
     for span in &analysis.ir.spans {
-        let range = lsp_range(text, analysis, span.source_range.start, span.source_range.end);
+        let range = lsp_range(
+            text,
+            analysis,
+            span.source_range.start,
+            span.source_range.end,
+        );
         let kind_num = match span.kind {
             SpanKind::Heading => 15, // String/Section
             SpanKind::Dialogue => 12,

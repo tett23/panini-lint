@@ -34,18 +34,30 @@ enum Node {
     WordBoundary(bool),
     Char(char),
     AnyChar,
-    Class { negated: bool, items: Vec<ClassItem> },
+    Class {
+        negated: bool,
+        items: Vec<ClassItem>,
+    },
     Seq(Vec<Node>),
     Alt(Vec<Node>),
-    Group { index: Option<usize>, inner: Box<Node> },
+    Group {
+        index: Option<usize>,
+        inner: Box<Node>,
+    },
     Repeat {
         inner: Box<Node>,
         min: usize,
         max: Option<usize>,
         greedy: bool,
     },
-    Lookahead { positive: bool, inner: Box<Node> },
-    Lookbehind { positive: bool, inner: Box<Node> },
+    Lookahead {
+        positive: bool,
+        inner: Box<Node>,
+    },
+    Lookbehind {
+        positive: bool,
+        inner: Box<Node>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -192,7 +204,9 @@ impl MiniRegex {
             }
             Node::Class { negated, items } => {
                 let ch = next_char(text, pos)?;
-                let matched = items.iter().any(|item| match_class_item(item, ch, self.flags.ignore_case));
+                let matched = items
+                    .iter()
+                    .any(|item| match_class_item(item, ch, self.flags.ignore_case));
                 if matched ^ *negated {
                     Some(pos + ch.len_utf8())
                 } else {
@@ -286,7 +300,8 @@ impl MiniRegex {
             greedy,
         } = first
         {
-            return self.eval_repeat_then(inner, *min, *max, *greedy, rest, text, pos, caps, budget);
+            return self
+                .eval_repeat_then(inner, *min, *max, *greedy, rest, text, pos, caps, budget);
         }
         if let Node::Alt(branches) = first {
             for b in branches {
@@ -378,11 +393,7 @@ impl MiniRegex {
     }
 }
 
-fn flatten_group_with_rest(
-    _index: Option<usize>,
-    _inner: &Node,
-    _rest: &[Node],
-) -> (bool, Node) {
+fn flatten_group_with_rest(_index: Option<usize>, _inner: &Node, _rest: &[Node]) -> (bool, Node) {
     (false, Node::Empty)
 }
 
@@ -528,13 +539,18 @@ impl Parser {
     fn parse_brace_quantifier(&mut self) -> Result<(usize, Option<usize>), String> {
         let save = self.pos;
         self.pos += 1;
-        let min = self.read_uint().ok_or_else(|| "回数指定 `{m,n}` の数値が不正です".to_string())?;
+        let min = self
+            .read_uint()
+            .ok_or_else(|| "回数指定 `{m,n}` の数値が不正です".to_string())?;
         let max = if self.peek() == Some(',') {
             self.pos += 1;
             if self.peek() == Some('}') {
                 None
             } else {
-                Some(self.read_uint().ok_or_else(|| "回数指定 `{m,n}` の上限が不正です".to_string())?)
+                Some(
+                    self.read_uint()
+                        .ok_or_else(|| "回数指定 `{m,n}` の上限が不正です".to_string())?,
+                )
             }
         } else {
             Some(min)
@@ -568,7 +584,9 @@ impl Parser {
     }
 
     fn parse_atom(&mut self) -> Result<Node, String> {
-        let ch = self.peek().ok_or_else(|| "予期しない正規表現の終端です".to_string())?;
+        let ch = self
+            .peek()
+            .ok_or_else(|| "予期しない正規表現の終端です".to_string())?;
         match ch {
             '^' => {
                 self.pos += 1;
@@ -681,7 +699,9 @@ impl Parser {
             if ch == '\\' {
                 let item = self.parse_class_escape()?;
                 if let ClassItem::Single(first) = item {
-                    if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|c| *c != ']') {
+                    if self.peek() == Some('-')
+                        && self.chars.get(self.pos + 1).is_some_and(|c| *c != ']')
+                    {
                         self.pos += 1;
                         let end = self.parse_class_char()?;
                         items.push(ClassItem::Range(first.min(end), first.max(end)));
@@ -691,7 +711,9 @@ impl Parser {
                 items.push(item);
             } else {
                 self.pos += 1;
-                if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|c| *c != ']') {
+                if self.peek() == Some('-')
+                    && self.chars.get(self.pos + 1).is_some_and(|c| *c != ']')
+                {
                     self.pos += 1;
                     let end = self.parse_class_char()?;
                     items.push(ClassItem::Range(ch.min(end), ch.max(end)));
@@ -704,7 +726,9 @@ impl Parser {
     }
 
     fn parse_class_char(&mut self) -> Result<char, String> {
-        let ch = self.peek().ok_or_else(|| "文字クラスが閉じていません".to_string())?;
+        let ch = self
+            .peek()
+            .ok_or_else(|| "文字クラスが閉じていません".to_string())?;
         if ch == '\\' {
             match self.parse_class_escape()? {
                 ClassItem::Single(c) => Ok(c),
@@ -718,7 +742,9 @@ impl Parser {
 
     fn parse_class_escape(&mut self) -> Result<ClassItem, String> {
         self.pos += 1; // '\\'
-        let esc = self.peek().ok_or_else(|| "不正な末尾バックスラッシュです".to_string())?;
+        let esc = self
+            .peek()
+            .ok_or_else(|| "不正な末尾バックスラッシュです".to_string())?;
         self.pos += 1;
         Ok(match esc {
             'd' => ClassItem::Digit,
@@ -734,7 +760,9 @@ impl Parser {
 
     fn parse_escape(&mut self) -> Result<Node, String> {
         self.pos += 1; // '\\'
-        let esc = self.peek().ok_or_else(|| "不正な末尾バックスラッシュです".to_string())?;
+        let esc = self
+            .peek()
+            .ok_or_else(|| "不正な末尾バックスラッシュです".to_string())?;
         self.pos += 1;
         Ok(match esc {
             'b' => Node::WordBoundary(true),
@@ -780,7 +808,8 @@ impl Parser {
                     self.pos += 1;
                     let code = u32::from_str_radix(&hex, 16)
                         .map_err(|_| "不正な Unicode エスケープです".to_string())?;
-                    return char::from_u32(code).ok_or_else(|| "範囲外の Unicode スカラ値です".to_string());
+                    return char::from_u32(code)
+                        .ok_or_else(|| "範囲外の Unicode スカラ値です".to_string());
                 }
                 hex.push(c);
                 self.pos += 1;
@@ -789,7 +818,9 @@ impl Parser {
         }
         let mut hex = String::with_capacity(4);
         for _ in 0..4 {
-            let c = self.peek().ok_or_else(|| "4 桁の `\\uXXXX` が不足しています".to_string())?;
+            let c = self
+                .peek()
+                .ok_or_else(|| "4 桁の `\\uXXXX` が不足しています".to_string())?;
             hex.push(c);
             self.pos += 1;
         }

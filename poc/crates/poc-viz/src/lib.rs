@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use poc_core::ir::{push_json_escaped, push_u32, DepEdge, DocumentIr, SpanKind, SyntaxNode};
+use poc_core::ir::{DepEdge, DocumentIr, SpanKind, SyntaxNode, push_json_escaped, push_u32};
 use poc_ja::JaMirrorStats;
 use poc_jbo::BridiFrame;
 
@@ -82,7 +82,8 @@ fn render_node_brackets(
 
     // Drop redundant wrapper brackets around a single child node (Zantufa `delete_superfluous_brackets`).
     let single_leaf = visible_children.len() == 1 && visible_children[0].children.is_empty();
-    let wrap = visible_children.len() > 1 && !single_leaf || (opts.show_bripau && node.bripau.is_some());
+    let wrap =
+        visible_children.len() > 1 && !single_leaf || (opts.show_bripau && node.bripau.is_some());
 
     if wrap {
         if opts.show_bripau {
@@ -161,7 +162,11 @@ pub fn format_bridi_table(frames: &[BridiFrame]) -> String {
             f.expected_arity
         ));
         for (slot, val) in &f.places {
-            let mark = if *slot > f.expected_arity { " [超過]" } else { "" };
+            let mark = if *slot > f.expected_arity {
+                " [超過]"
+            } else {
+                ""
+            };
             out.push_str(&format!("  x{}: {}{}\n", slot, val, mark));
         }
     }
@@ -272,7 +277,13 @@ impl DepFilter {
             && self.text_queries.is_empty()
     }
 
-    pub fn matches_sentence(&self, sentence_id: u32, span_id: u32, range: (u32, u32), text: &str) -> bool {
+    pub fn matches_sentence(
+        &self,
+        sentence_id: u32,
+        span_id: u32,
+        range: (u32, u32),
+        text: &str,
+    ) -> bool {
         if !self.sentence_ids.is_empty() && !self.sentence_ids.contains(&sentence_id) {
             return false;
         }
@@ -280,9 +291,7 @@ impl DepFilter {
             return false;
         }
         for group in &self.range_groups {
-            let hit = group
-                .iter()
-                .any(|&(s, e)| range.0 < e && range.1 > s);
+            let hit = group.iter().any(|&(s, e)| range.0 < e && range.1 > s);
             if !hit {
                 return false;
             }
@@ -417,9 +426,15 @@ fn build_dep_node(
     DepTreeNode {
         token_idx,
         id: tok.map(|t| t.id).unwrap_or(token_idx),
-        surface: tok.map(|t| t.surface.clone()).unwrap_or_else(|| "?".to_string()),
-        lemma: tok.map(|t| t.lemma.clone()).unwrap_or_else(|| "?".to_string()),
-        pos: tok.map(|t| t.pos_detail.clone()).unwrap_or_else(|| "?".to_string()),
+        surface: tok
+            .map(|t| t.surface.clone())
+            .unwrap_or_else(|| "?".to_string()),
+        lemma: tok
+            .map(|t| t.lemma.clone())
+            .unwrap_or_else(|| "?".to_string()),
+        pos: tok
+            .map(|t| t.pos_detail.clone())
+            .unwrap_or_else(|| "?".to_string()),
         range: tok
             .map(|t| (t.source_range.start, t.source_range.end))
             .unwrap_or((0, 0)),
@@ -665,8 +680,16 @@ pub fn format_mermaid(ir: &DocumentIr) -> String {
         ));
     }
     for edge in &ir.deps {
-        let dep_s = ir.tokens.get(edge.dep_token_idx as usize).map(|t| t.surface.as_str()).unwrap_or("?");
-        let head_s = ir.tokens.get(edge.head_token_idx as usize).map(|t| t.surface.as_str()).unwrap_or("?");
+        let dep_s = ir
+            .tokens
+            .get(edge.dep_token_idx as usize)
+            .map(|t| t.surface.as_str())
+            .unwrap_or("?");
+        let head_s = ir
+            .tokens
+            .get(edge.head_token_idx as usize)
+            .map(|t| t.surface.as_str())
+            .unwrap_or("?");
         out.push_str(&format!(
             "  T{}[\"{}\"] -- \"{} ({})\" --> T{}[\"{}\"]\n",
             edge.dep_token_idx, dep_s, edge.relation, edge.distance, edge.head_token_idx, head_s
@@ -709,8 +732,8 @@ pub fn format_mirror_report(stats: &JaMirrorStats) -> String {
 #[cfg(test)]
 mod tests {
     use poc_core::ir::LangCode;
-    use poc_jbo::{analyze_lojban, LojbanGrammarProfile};
-    use poc_markup::{parse_document, InputFormat};
+    use poc_jbo::{LojbanGrammarProfile, analyze_lojban};
+    use poc_markup::{InputFormat, parse_document};
 
     use super::*;
 
@@ -740,7 +763,7 @@ mod tests {
 
     #[test]
     fn dep_tree_formats_nested_text_mermaid_and_json() {
-        use poc_ja::{analyze_japanese, JaDictionaryStack, JaModelWeights};
+        use poc_ja::{JaDictionaryStack, JaModelWeights, analyze_japanese};
 
         let text = "曖昧な声を漏らした。";
         let mut parsed = parse_document("dep.md", text, InputFormat::Markdown, LangCode::Ja, "m");
@@ -769,7 +792,7 @@ mod tests {
     #[test]
     fn dep_filter_selects_sentences_spans_ranges_and_text() {
         use alloc::vec;
-        use poc_ja::{analyze_japanese, JaDictionaryStack, JaModelWeights};
+        use poc_ja::{JaDictionaryStack, JaModelWeights, analyze_japanese};
 
         let text = "私は鏡を見る。あなたは猫を見る。\n\n別の段落で漢字を書く。";
         let mut parsed = parse_document("sel.md", text, InputFormat::Markdown, LangCode::Ja, "m");

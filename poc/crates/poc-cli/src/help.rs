@@ -214,7 +214,7 @@ const SUBCOMMANDS: &[CommandSpec] = &[
                 Some("--lang"),
                 None,
                 Some("LANG"),
-                "Default document language",
+                "Default document language (default: ja)",
                 &["ja", "en", "zh", "ko", "jbo"],
             ),
             opt(
@@ -430,7 +430,7 @@ const SUBCOMMANDS: &[CommandSpec] = &[
                 Some("--lang"),
                 None,
                 Some("LANG"),
-                "Default document language",
+                "Default document language (default: ja)",
                 &["ja", "en", "zh", "ko", "jbo"],
             ),
             opt(
@@ -588,7 +588,7 @@ const SUBCOMMANDS: &[CommandSpec] = &[
                 Some("--lang"),
                 None,
                 Some("LANG"),
-                "Default document language",
+                "Default document language (default: ja)",
                 &["ja", "en", "zh", "ko", "jbo"],
             ),
             opt(

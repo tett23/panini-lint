@@ -75,10 +75,15 @@ impl UnifiedMatchVm {
         let vertical = ir.header.writing_mode == WritingMode::Vertical;
 
         for span in &ir.spans {
-            if matches!(span.kind, SpanKind::CodeBlock | SpanKind::Frontmatter | SpanKind::RubyReading) {
+            if matches!(
+                span.kind,
+                SpanKind::CodeBlock | SpanKind::Frontmatter | SpanKind::RubyReading
+            ) {
                 continue;
             }
-            if self.suppress_dialogue_normative && matches!(span.kind, SpanKind::Dialogue | SpanKind::Quote) {
+            if self.suppress_dialogue_normative
+                && matches!(span.kind, SpanKind::Dialogue | SpanKind::Quote)
+            {
                 continue;
             }
 
@@ -161,7 +166,8 @@ impl UnifiedMatchVm {
                     continue;
                 }
                 if self.suppress_dialogue_normative
-                    && (span_bit & (SpanKind::Dialogue.scope_bit() | SpanKind::Quote.scope_bit())) != 0
+                    && (span_bit & (SpanKind::Dialogue.scope_bit() | SpanKind::Quote.scope_bit()))
+                        != 0
                 {
                     continue;
                 }
@@ -241,7 +247,11 @@ impl UnifiedMatchVm {
 }
 
 fn is_nominalizer_plus_genitive_no(sent_tokens: &[&Token], start: usize) -> bool {
-    let Some(prev) = start.checked_sub(1).and_then(|idx| sent_tokens.get(idx)).copied() else {
+    let Some(prev) = start
+        .checked_sub(1)
+        .and_then(|idx| sent_tokens.get(idx))
+        .copied()
+    else {
         return false;
     };
     let prev_hosts_nominalizer = matches!(
@@ -251,7 +261,10 @@ fn is_nominalizer_plus_genitive_no(sent_tokens: &[&Token], start: usize) -> bool
             | PosCategory::AuxiliaryVerb
             | PosCategory::Determiner
     ) || (prev.pos_detail == "連体詞"
-        && !matches!(prev.surface.as_str(), "この" | "その" | "あの" | "どの" | "かの"));
+        && !matches!(
+            prev.surface.as_str(),
+            "この" | "その" | "あの" | "どの" | "かの"
+        ));
 
     if !prev_hosts_nominalizer {
         return false;
@@ -270,7 +283,12 @@ fn is_nominalizer_plus_genitive_no(sent_tokens: &[&Token], start: usize) -> bool
     }
 }
 
-fn check_guard(guard: TokenPairGuard, sent_tokens: &[&Token], start: usize, win: &[&Token]) -> bool {
+fn check_guard(
+    guard: TokenPairGuard,
+    sent_tokens: &[&Token],
+    start: usize,
+    win: &[&Token],
+) -> bool {
     match guard {
         TokenPairGuard::None => true,
         TokenPairGuard::DoubleParticle => {
@@ -292,7 +310,17 @@ fn check_guard(guard: TokenPairGuard, sent_tokens: &[&Token], start: usize, win:
                 }
                 return matches!(
                     a.surface.as_str(),
-                    "が" | "を" | "に" | "へ" | "で" | "は" | "も" | "と" | "の" | "から" | "まで" | "より"
+                    "が" | "を"
+                        | "に"
+                        | "へ"
+                        | "で"
+                        | "は"
+                        | "も"
+                        | "と"
+                        | "の"
+                        | "から"
+                        | "まで"
+                        | "より"
                 );
             }
             matches!(a.surface.as_str(), "が" | "を" | "に" | "へ")

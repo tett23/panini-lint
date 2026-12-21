@@ -358,6 +358,30 @@ bin/panini-corpus-measure aozora docs/research/corpus/aozora.tsv <TEXT_DIR> <RES
 
 スクリプトのテストは `bin/tests/run` で動かし、ネットワークを使わない。
 
+## 文書の言語
+
+`lint`、`viz`、`deps`、`mirror` は、`--lang` で文書の既定の言語を受ける ([ADR 0016](adr/0016-declare-ja-as-default-lang.md))。
+`--lang` を省いたときの既定の言語は `ja` である。
+Golem の `.gm` の文書では、`@lang` の指示がその範囲で既定の言語に優先する。
+
+`--lang` が受ける値は `ja`、`en`、`zh`、`ko`、`jbo` の 5 つで、大文字と小文字を区別する。
+ほかの値 (空の値を含む) のときは、文書を読む前に、標準エラー出力へ次の 1 行を出し、標準出力には何も出さずに終了コード `2` で終える。
+
+```text
+Unknown language for --lang: fr (expected ja, en, zh, ko, or jbo)
+```
+
+`--lang` を省いた `lint` は、日本語として解析した範囲にひらがな (U+3040–U+309F)、カタカナ (U+30A0–U+30FF)、CJK 統合漢字 (U+4E00–U+9FFF) の字が一つも無く、ASCII の英字が一つ以上あるとき、その文書ごとに標準エラー出力へ注意を 1 行出す。
+`<PATH>` は診断と同じ文書の名前で、標準入力の文書では `<stdin>` か `--stdin-filename` の値である。
+
+```text
+note: <PATH>: --lang を省いたので日本語 (ja) として検査しました。日本語の文書でなければ --lang を指定してください (例: --lang en)
+```
+
+注意は診断ではない。
+注意は診断のコードを持たず、`--json` と `--trace` の出力に入らず、診断の数と終了コードを変えない。
+`--no-notices`、`--silence-info`、`--disable` は注意を消さず、注意を消すには `--lang ja` を明示する。
+
 ## 標準入力からの入力
 
 `lint`、`viz`、`deps`、`mirror` は、検査する文書を標準入力からも読む ([ADR 0014](adr/0014-read-documents-from-stdin.md))。
@@ -409,6 +433,7 @@ pbpaste | panini deps --format json
 引数なしで `panini` を起動した場合も、人間向けのルートヘルプと末尾の `AI Help:` 案内を標準出力へ出して終了コード `0` で終了する。
 `panini help --help` および `panini help -h` は、`help` サブコマンド自身の人間向けヘルプを標準出力へ出して終了コード `0` で終了する。
 既存の `panini --help`、`panini -h`、および `panini lint --help` は後方互換のため標準エラー出力への出力を維持する。
+この使い方の文面は、`panini` で始まる各行を 2 字の空白で字下げし、`\` だけの行を含まない ([ADR 0015](adr/0015-remove-stray-backslash-from-usage.md))。
 
 `--ai` 指定時は、`schema_version` (`"1"`)、`command`、`path`、`about`、`usage`、`args`、`options`、`subcommands`、`examples` を含む単一の JSON オブジェクトを標準出力へ出力して終了コード `0` で終了する。
 指定されたサブコマンドパスに存在しないコマンド名が含まれる場合は、`--human` と `--ai` のいずれであっても標準出力を空のままにし、標準エラー出力へエラーを出して終了コード `2` で終了する。

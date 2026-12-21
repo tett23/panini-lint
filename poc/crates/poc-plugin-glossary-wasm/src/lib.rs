@@ -40,7 +40,11 @@ pub fn parse_glossary_tsv(tsv: &str) -> (Vec<GlossaryRule>, Vec<String>) {
         rules.push(GlossaryRule {
             wrong: cols[0].trim().to_string(),
             preferred: cols[1].trim().to_string(),
-            reason: cols.get(2).map(|s| s.trim()).unwrap_or("用語集による統一").to_string(),
+            reason: cols
+                .get(2)
+                .map(|s| s.trim())
+                .unwrap_or("用語集による統一")
+                .to_string(),
         });
     }
     (rules, errors)

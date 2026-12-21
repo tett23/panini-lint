@@ -79,7 +79,7 @@ fn print_usage() {
         "panini (PoC for panini-lint) usage:\n  \
         panini lint [<FILE...|->] [--stdin-filename PATH] [--lang ja|en|zh|ko|jbo] [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG] [--grammar PEG_FILE] [--fix] [--in-place|-i] [--jobs N|-j N] [--emit-ir] [--json] [--profile self|neutral|fiction|horror|<id>] [--style-profile TOML|--config TOML] [--emet EMET_FILE] [--disable CODES] [--cache-dir DIR] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV] [--plugin-sha256 NAME=HEX] [--no-notices] [--silence-info] [--typo-model FILE]... [--ja-alnum-space require|forbid|ignore]\n  \
         panini viz [<FILE...|->] [--stdin-filename PATH] [--lang ...] [--dict DICT_BIN] [--mode brackets|bridi|spans|deps|deps-mermaid|deps-json|mermaid] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--show-selmaho] [--show-bripau] [--hide-elided]\n  \
-        panini deps [<FILE...|->] [--stdin-filename PATH] [--format text|mermaid|json] [--json] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--lang ...] [--dict DICT_BIN] [--verify-dict] [--jobs N|-j N]\n  \\
+        panini deps [<FILE...|->] [--stdin-filename PATH] [--format text|mermaid|json] [--json] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--lang ...] [--dict DICT_BIN] [--verify-dict] [--jobs N|-j N]\n  \
         panini mirror [<FILE...|->] [--stdin-filename PATH] [--dict DICT_BIN] [--jobs N|-j N] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV]\n  \
         panini train <FILE...> [--dict DICT_BIN] [--profile self|<id>] [--cache-dir DIR] [--seed N]\n  \
         panini dict-build <SUDACHI_CSV...> <OUTPUT_DICT> [--matrix MATRIX_DEF]\n  \
@@ -619,6 +619,7 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
     let mut trace_stdout = false;
     let mut trace_path: Option<String> = None;
     let mut stdin_filename: Option<String> = None;
+    let mut lang_given = false;
 
     let mut i = 0usize;
     while i < rest.len() {
@@ -691,12 +692,19 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
             }
             "--lang" if i + 1 < rest.len() => {
                 cfg.default_lang = match rest[i + 1].as_str() {
+                    "ja" => LangCode::Ja,
                     "en" => LangCode::En,
                     "zh" => LangCode::Zh,
                     "ko" => LangCode::Ko,
                     "jbo" => LangCode::Jbo,
-                    _ => LangCode::Ja,
+                    other => {
+                        eprintln!(
+                            "Unknown language for --lang: {other} (expected ja, en, zh, ko, or jbo)"
+                        );
+                        process::exit(2);
+                    }
                 };
+                lang_given = true;
                 i += 2;
             }
             "--jbo-grammar" if i + 1 < rest.len() => {
@@ -1059,6 +1067,13 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
             }
         };
 
+        if sub == "lint" && !lang_given && lacks_japanese_script(&analysis.ir) {
+            eprintln!(
+                "note: {}: --lang を省いたので日本語 (ja) として検査しました。日本語の文書でなければ --lang を指定してください (例: --lang en)",
+                analysis.ir.header.path
+            );
+        }
+
         let doc_trace = analysis.trace.as_ref().map(|trace| {
             DocumentTrace {
                 ir: &analysis.ir,
@@ -1241,6 +1256,29 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
     if has_error {
         process::exit(1);
     }
+}
+
+/// Whether the text analysed as `ja` has an ASCII letter and no hiragana,
+/// katakana, or CJK unified ideograph (ADR 0016).
+fn lacks_japanese_script(ir: &DocumentIr) -> bool {
+    let projected = &ir.projection.projected;
+    let mut chars = ir
+        .spans
+        .iter()
+        .filter(|span| span.lang == LangCode::Ja)
+        .filter_map(|span| {
+            projected.get(span.projected_range.start as usize..span.projected_range.end as usize)
+        })
+        .flat_map(str::chars);
+    let mut has_latin = false;
+    for c in &mut chars {
+        if matches!(c, '\u{3040}'..='\u{309F}' | '\u{30A0}'..='\u{30FF}' | '\u{4E00}'..='\u{9FFF}')
+        {
+            return false;
+        }
+        has_latin |= c.is_ascii_alphabetic();
+    }
+    has_latin
 }
 
 fn run_one_input(
