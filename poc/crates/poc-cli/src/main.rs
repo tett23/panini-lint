@@ -1,3 +1,4 @@
+mod help;
 mod ja_usage_config;
 mod lsp;
 mod pipeline;
@@ -36,8 +37,8 @@ use crate::pipeline::{
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        print_usage();
-        process::exit(2);
+        help::print_root_human_help();
+        return;
     }
 
     let sub = args[1].as_str();
@@ -50,6 +51,7 @@ fn main() {
         {
             print_usage()
         }
+        "help" => help::cmd_help(&args[2..]),
         "explain" => cmd_explain(&args[2..]),
         "dict-build" => cmd_dict_build(&args[2..]),
         "lsp" => cmd_lsp(&args[2..]),
