@@ -1,6 +1,6 @@
 # ADR 0015: `panini --help` の使い方から行の継続の誤りによる `\` だけの行をなくす
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

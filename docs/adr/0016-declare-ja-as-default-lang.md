@@ -1,6 +1,6 @@
 # ADR 0016: `--lang` の既定を `ja` と定め、知らない値を拒み、日本語の字の無い文書に注意を出す
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 
