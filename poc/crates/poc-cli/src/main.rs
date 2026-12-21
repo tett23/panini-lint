@@ -26,7 +26,7 @@ use poc_viz::{
     format_deps_mermaid_filtered, format_deps_tree_filtered, format_gau_melbi, format_mermaid,
     format_mirror_report, format_spans_tree,
 };
-use std::io::Read;
+use std::io::{BufRead, IsTerminal, Read};
 
 use crate::lsp::{LspState, run_stdio_lsp};
 use crate::pipeline::{
@@ -77,10 +77,10 @@ fn typo_command(result: Result<(), String>) {
 fn print_usage() {
     eprintln!(
         "panini (PoC for panini-lint) usage:\n  \
-        panini lint <FILE...> [--lang ja|en|zh|ko|jbo] [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG] [--grammar PEG_FILE] [--fix] [--in-place|-i] [--jobs N|-j N] [--emit-ir] [--json] [--profile self|neutral|fiction|horror|<id>] [--style-profile TOML|--config TOML] [--emet EMET_FILE] [--disable CODES] [--cache-dir DIR] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV] [--plugin-sha256 NAME=HEX] [--no-notices] [--silence-info] [--typo-model FILE]... [--ja-alnum-space require|forbid|ignore]\n  \
-        panini viz <FILE...> [--lang ...] [--dict DICT_BIN] [--mode brackets|bridi|spans|deps|deps-mermaid|deps-json|mermaid] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--show-selmaho] [--show-bripau] [--hide-elided]\n  \
-        panini deps <FILE...|-> [--format text|mermaid|json] [--json] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--lang ...] [--dict DICT_BIN] [--verify-dict] [--jobs N|-j N]\n  \\
-        panini mirror <FILE...> [--dict DICT_BIN] [--jobs N|-j N] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV]\n  \
+        panini lint [<FILE...|->] [--stdin-filename PATH] [--lang ja|en|zh|ko|jbo] [--dict DICT_BIN] [--verify-dict] [--rules PRH_YML] [--variant TAG] [--grammar PEG_FILE] [--fix] [--in-place|-i] [--jobs N|-j N] [--emit-ir] [--json] [--profile self|neutral|fiction|horror|<id>] [--style-profile TOML|--config TOML] [--emet EMET_FILE] [--disable CODES] [--cache-dir DIR] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV] [--plugin-sha256 NAME=HEX] [--no-notices] [--silence-info] [--typo-model FILE]... [--ja-alnum-space require|forbid|ignore]\n  \
+        panini viz [<FILE...|->] [--stdin-filename PATH] [--lang ...] [--dict DICT_BIN] [--mode brackets|bridi|spans|deps|deps-mermaid|deps-json|mermaid] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--show-selmaho] [--show-bripau] [--hide-elided]\n  \
+        panini deps [<FILE...|->] [--stdin-filename PATH] [--format text|mermaid|json] [--json] [--sentence SPEC|-s SPEC] [--paragraph SPEC|-p SPEC] [--span SPEC] [--line SPEC|-l SPEC] [--match TEXT|-m TEXT] [--text STR|-t STR] [--lang ...] [--dict DICT_BIN] [--verify-dict] [--jobs N|-j N]\n  \\
+        panini mirror [<FILE...|->] [--stdin-filename PATH] [--dict DICT_BIN] [--jobs N|-j N] [--wasi-plugin NAME=WASM] [--pipe-plugin NAME=CMD] [--plugin-data NAME=TSV]\n  \
         panini train <FILE...> [--dict DICT_BIN] [--profile self|<id>] [--cache-dir DIR] [--seed N]\n  \
         panini dict-build <SUDACHI_CSV...> <OUTPUT_DICT> [--matrix MATRIX_DEF]\n  \
         panini typo-build --lang ja|en --date YYYY-MM-DD --current FILE --history FILE --gold FILE --output MODEL [--readings FILE] [--limit N] [--margin N]\n  \
@@ -409,7 +409,10 @@ fn cmd_train(rest: &[String]) {
 enum InputSource {
     File(String),
     Inline(String),
-    Stdin,
+    /// `name` is the `--stdin-filename` value, or `None` for `<stdin>`.
+    Stdin {
+        name: Option<String>,
+    },
 }
 
 impl InputSource {
@@ -417,7 +420,7 @@ impl InputSource {
         match self {
             Self::File(p) => p.as_str(),
             Self::Inline(_) => "<text>",
-            Self::Stdin => "<stdin>",
+            Self::Stdin { name } => name.as_deref().unwrap_or("<stdin>"),
         }
     }
 }
@@ -562,6 +565,38 @@ fn build_dep_filter(sel: &DepSelectionArgs, ir: &DocumentIr, text: &str) -> DepF
     }
 }
 
+/// The reason to reject how stdin was requested, decided without reading stdin.
+fn stdin_usage_error(
+    inputs: &[InputSource],
+    in_place: bool,
+    stdin_filename: Option<&str>,
+) -> Option<&'static str> {
+    let stdin_count = inputs
+        .iter()
+        .filter(|input| matches!(input, InputSource::Stdin { .. }))
+        .count();
+    if stdin_count > 1 {
+        Some("`-` (stdin) can be given only once")
+    } else if stdin_count == 1 && in_place {
+        Some("--in-place cannot be used with stdin; omit -i to print the fixed text")
+    } else if stdin_count == 0 && stdin_filename.is_some() {
+        Some("--stdin-filename needs a stdin input (`-` or a pipe)")
+    } else if stdin_filename == Some("") {
+        Some("--stdin-filename needs a path: --stdin-filename <PATH>")
+    } else {
+        None
+    }
+}
+
+/// Whether stdin ends without a single byte. Peeks, so the bytes stay readable;
+/// a read error is left for the actual read to report.
+fn stdin_is_empty() -> bool {
+    std::io::stdin()
+        .lock()
+        .fill_buf()
+        .is_ok_and(|bytes| bytes.is_empty())
+}
+
 fn cmd_analyze(sub: &str, rest: &[String]) {
     let mut inputs: Vec<InputSource> = Vec::new();
     let mut cfg = AnalysisConfig::default();
@@ -583,6 +618,7 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
     let mut requested_jobs: Option<usize> = None;
     let mut trace_stdout = false;
     let mut trace_path: Option<String> = None;
+    let mut stdin_filename: Option<String> = None;
 
     let mut i = 0usize;
     while i < rest.len() {
@@ -822,8 +858,12 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
                 }
                 i += 2;
             }
+            "--stdin-filename" if i + 1 < rest.len() => {
+                stdin_filename = Some(rest[i + 1].clone());
+                i += 2;
+            }
             "-" => {
-                inputs.push(InputSource::Stdin);
+                inputs.push(InputSource::Stdin { name: None });
                 i += 1;
             }
             other if !other.starts_with('-') => {
@@ -834,6 +874,20 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
                 eprintln!("Unknown option: {}", other);
                 process::exit(2);
             }
+        }
+    }
+
+    let implicit_stdin = inputs.is_empty() && !std::io::stdin().is_terminal();
+    if implicit_stdin {
+        inputs.push(InputSource::Stdin { name: None });
+    }
+    if let Some(reason) = stdin_usage_error(&inputs, in_place, stdin_filename.as_deref()) {
+        eprintln!("{reason}");
+        process::exit(2);
+    }
+    for input in &mut inputs {
+        if let InputSource::Stdin { name } = input {
+            *name = stdin_filename.take();
         }
     }
 
@@ -886,6 +940,10 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
             process::exit(2);
         }
     }
+    if implicit_stdin && stdin_is_empty() {
+        print_usage();
+        process::exit(2);
+    }
     match load_prh_engines(&prh_paths) {
         Ok(engine) => cfg.prh_engine = engine,
         Err(err) => {
@@ -923,7 +981,9 @@ fn cmd_analyze(sub: &str, rest: &[String]) {
     };
     let model_hash = model.model_hash();
 
-    let has_stdin = inputs.iter().any(|inp| matches!(inp, InputSource::Stdin));
+    let has_stdin = inputs
+        .iter()
+        .any(|inp| matches!(inp, InputSource::Stdin { .. }));
     let jobs = if has_stdin {
         1
     } else {
@@ -1202,7 +1262,7 @@ fn run_one_input(
             (path.as_str(), text, InputFormat::from_path(path))
         }
         InputSource::Inline(body) => ("<text>", body.clone(), InputFormat::Markdown),
-        InputSource::Stdin => {
+        InputSource::Stdin { name } => {
             let mut buf = String::new();
             std::io::stdin().read_to_string(&mut buf).map_err(|e| {
                 format!(
@@ -1210,7 +1270,10 @@ fn run_one_input(
                     e
                 )
             })?;
-            ("<stdin>", buf, InputFormat::Markdown)
+            let format = name
+                .as_deref()
+                .map_or(InputFormat::Markdown, InputFormat::from_path);
+            (src.label(), buf, format)
         }
     };
     let analyze = if trace {
